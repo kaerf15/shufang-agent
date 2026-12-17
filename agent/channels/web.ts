@@ -189,11 +189,11 @@ export default defineChannel({
     // ---------- 语音输入：DeepSeek ASR ----------
     POST("/eve/v1/web/asr", async (request) => {
       const key = process.env.DEEPSEEK_API_KEY;
-      if (!key) return Response.json({ error: "DEEPSEEK_API_KEY missing" }, { status: 500 });
+      if (!key) return Response.json({ error: "语音识别暂时用不了，请稍后再试" }, { status: 500 });
       try {
         const form = await request.formData();
         const file = form.get("file");
-        if (!file || typeof file === "string") return Response.json({ error: "no audio file" }, { status: 400 });
+        if (!file || typeof file === "string") return Response.json({ error: "没有收到录音，请再说一次" }, { status: 400 });
         const up = new FormData();
         up.append("file", file, "voice.wav");
         const base = (process.env.DEEPSEEK_API_BASE || "https://api.deepseek.com").replace(/\/+$/, "");
@@ -204,11 +204,11 @@ export default defineChannel({
           signal: AbortSignal.timeout(110_000),
         });
         const text = await r.text();
-        if (!r.ok) return Response.json({ error: `DeepSeek ASR HTTP ${r.status}: ${text.slice(0, 200)}` }, { status: 502 });
+        if (!r.ok) return Response.json({ error: "语音识别服务暂时不可用，请稍后再试" }, { status: 502 });
         const data = JSON.parse(text) as { text?: string; duration_ms?: number };
         return Response.json({ text: data.text || "", duration_ms: data.duration_ms || 0 });
       } catch (e) {
-        return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+        return Response.json({ error: "语音识别暂时用不了，请稍后再试" }, { status: 500 });
       }
     }),
   ],

@@ -861,7 +861,7 @@
           var j = await r.json();
           if (j.error || !j.text) { toast(j.error || '没听清，再说一次'); return; }
           ta.value = j.text; ta.focus(); autosize(); toast('语音已转成文字');
-        } catch (e) { toast('语音识别失败：' + ((e && e.message) || e)); }
+        } catch (e) { toast('语音识别没成功，请再试一次'); }
         finally { micBtn.disabled = false; }
       };
       rec.start(); recording = true; micBtn.classList.add('rec');
