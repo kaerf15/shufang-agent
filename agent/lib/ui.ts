@@ -304,6 +304,8 @@ svg{display:block}
   background:rgba(28,28,30,.92);color:#fff;font-size:14px;padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:all .22s;max-width:84%;text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-color-scheme:dark){.toast{background:rgba(240,240,245,.94);color:#1c1c1e}}
+.round-btn.stop{background:var(--label);color:var(--bg)}
+.round-btn.stop:active{transform:scale(.94)}
 `;
 
 export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源 / 助手） */
@@ -560,7 +562,17 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
     $('#msgs').innerHTML = h;
   }
   function scrollChatBottom() { var sc = $('#chatScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function setBusy(b) { chat.busy = b; $('#send').disabled = b; }
+  function setBusy(b) { chat.busy = b; updateSendBtn(); }
+  function updateSendBtn() {
+    var b = $('#send'), hasText = !!($('#ta').value || '').trim();
+    if (chat.busy && !hasText) {
+      b.classList.add('stop'); b.setAttribute('aria-label', '停止回复');
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.2"/></svg>';
+    } else {
+      b.classList.remove('stop'); b.setAttribute('aria-label', '发送');
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg>';
+    }
+  }
   function lastPending() { for (var i = chat.msgs.length - 1; i >= 0; i--) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
 
   var TOOL_LABELS = { list_books: '翻书单…', search_library: '翻书里找…', read_chapter: '读原文…', search_catalog: '查书目录…', web_search: '联网搜…', list_sites: '查书源库…', add_site: '记书源…' };
@@ -604,36 +616,54 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
     polling = true;
     try {
       var r = await fetch(streamUrl());
-      if (r.status === 404 || r.status === 409) { stopPoll(); failPending('会话已过期，请再发一次'); return; }
+      if (r.status === 404 || r.status === 409) { stopPoll(); failAllPending('会话已过期，请再发一次'); return; }
       var res = parseStream(await r.text());
-      var p = lastPending();
       if (res.settled.length > chat.base) {
-        var last = res.settled[res.settled.length - 1];
-        if (p) {
-          if (last.outcome === 'completed') {
-            var ids = Array.isArray(last.reply) ? last.reply : [], text = '';
+        var fresh = res.settled.slice(chat.base);
+        for (var i = 0; i < fresh.length; i++) {
+          var s = fresh[i];
+          // 按顺序配给最早的 pending 回答气泡
+          var p = firstPending();
+          if (!p) break;
+          if (s.outcome === 'completed') {
+            var ids = Array.isArray(s.reply) ? s.reply : [], text = '';
             for (var k = 0; k < ids.length; k++) { var part = res.parts[ids[k]]; if (part && typeof part.value === 'string') text += part.value; }
             if (!text) { for (var id in res.parts) { if (res.parts[id].kind === 'text' && res.parts[id].phase === 'reply') text += res.parts[id].value || ''; } }
-            p.pending = false; p.content = text.trim() || '（没有返回内容）'; chat.pendingStatus = '';
+            p.pending = false; p.content = text.trim() || '（没有返回内容）';
           } else {
-            p.pending = false; p.content = '⚠ 这轮没有完成：' + (last.error || last.reason || last.outcome || 'failed'); chat.pendingStatus = '';
+            p.pending = false; p.content = '⚠ 这轮没有完成：' + (s.error || s.reason || s.outcome || 'failed');
           }
-          chat.base = res.settled.length; persistChat(); renderChat(); scrollChatBottom();
         }
-        stopPoll(); setBusy(false);
-      } else if (p) {
+        chat.base = res.settled.length; chat.pendingStatus = '';
+        persistChat(); renderChat(); scrollChatBottom();
+        var still = firstPending();
+        if (!still) { stopPoll(); setBusy(false); }
+      } else if (firstPending()) {
         var st = (res.lastTool && TOOL_LABELS[res.lastTool]) ? TOOL_LABELS[res.lastTool] : '正在思考…';
         if (st !== chat.pendingStatus) { chat.pendingStatus = st; renderChat(); scrollChatBottom(); }
       }
     } catch (e) { /* 网络抖动，下次轮询重试 */ }
     finally { polling = false; }
   }
+  function firstPending() { for (var i = 0; i < chat.msgs.length; i++) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
+  function failAllPending(msg) {
+    chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; } });
+    chat.pendingStatus = ''; persistChat(); renderChat(); stopPoll(); setBusy(false);
+  }
+  async function cancelTurn() {
+    if (!chat.sid || !chat.busy) return;
+    chat.pendingStatus = '正在停止…'; renderChat();
+    try {
+      await fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    } catch (e) { toast('停止失败：' + ((e && e.message) || e)); }
+  }
   async function sendMessage(text) {
-    text = (text || '').trim(); if (!text || chat.busy) return;
-    var ta = $('#ta'); ta.value = ''; autosize();
+    text = (text || '').trim(); if (!text) return;
+    var wasBusy = chat.busy;
+    var ta = $('#ta'); ta.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: text });
     chat.msgs.push({ role: 'assistant', content: '', pending: true });
-    chat.pendingStatus = '正在思考…';
+    if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
     try {
       var res;
@@ -643,7 +673,7 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
         if (res.__expired || res.__error) throw new Error(res.__error || '创建会话失败');
         chat.sid = res.sessionId;
       } else {
-        chat.base = await settledCount();
+        if (!wasBusy) chat.base = await settledCount();
         res = await postMsg('eve/v1/session/' + encodeURIComponent(chat.sid), { message: text });
         if (res.__expired) {
           chat.sid = null; chat.base = 0;
@@ -653,13 +683,16 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
         if (res.sessionId) chat.sid = res.sessionId;
       }
       persistChat(); startPoll();
-    } catch (e) { failPending(String((e && e.message) || e)); }
+    } catch (e) { failAllPending(String((e && e.message) || e)); }
   }
   var ta = $('#ta');
   function autosize() { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; }
-  ta.addEventListener('input', autosize);
+  ta.addEventListener('input', function () { autosize(); updateSendBtn(); });
   ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendMessage(ta.value); } });
-  $('#send').addEventListener('click', function () { sendMessage(ta.value); });
+  $('#send').addEventListener('click', function () {
+    if (chat.busy && !(ta.value || '').trim()) { cancelTurn(); return; }
+    sendMessage(ta.value);
+  });
   $('#btnNewChat').addEventListener('click', function () {
     if (chat.busy) return;
     if (chat.sid) {
@@ -732,7 +765,7 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   micBtn.addEventListener('click', toggleMic);
 
   /* ================= 启动 ================= */
-  renderSuggest(); renderChat();
+  renderSuggest(); renderChat(); updateSendBtn();
   loadBooks(); loadSites();
   var ask = new URLSearchParams(location.search).get('ask');
   if (ask) {

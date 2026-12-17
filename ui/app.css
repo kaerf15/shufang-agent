@@ -189,3 +189,5 @@ svg{display:block}
   background:rgba(28,28,30,.92);color:#fff;font-size:14px;padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:all .22s;max-width:84%;text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-color-scheme:dark){.toast{background:rgba(240,240,245,.94);color:#1c1c1e}}
+.round-btn.stop{background:var(--label);color:var(--bg)}
+.round-btn.stop:active{transform:scale(.94)}
