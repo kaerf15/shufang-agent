@@ -9,11 +9,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书架">
+<meta name="description" content="书架：个人在手机上看书、听书、向 AI 提问的轻应用。">
+<meta name="robots" content="noindex,nofollow">
 <title>书架</title>
 <link rel="manifest" href="eve/v1/web/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/books/assets/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/books/assets/icons/favicon.png">
 <link rel="stylesheet" href="eve/v1/web/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"书架","applicationCategory":"BooksApplication","operatingSystem":"iOS, Android（PWA）","inLanguage":"zh-CN","description":"个人书架：在手机上看书、听书、向 AI 提问。","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}</script>
 </head>
 <body>
 <div id="app">
@@ -30,6 +33,7 @@
   <main id="main">
     <!-- 书架 -->
     <section class="tab" id="tab-shelf">
+      <div class="tip" id="shelfTip" hidden><span>第一次用？点书就能看；下滑自动读下一章；右上角「目录」跳章；右下角可问 AI 或听书。把本页「添加到主屏幕」还能当 App 用。</span><button id="shelfTipClose" aria-label="知道了">✕</button></div>
       <div class="searchbar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
         <input id="bookSearch" type="search" placeholder="搜索书架" autocomplete="off">

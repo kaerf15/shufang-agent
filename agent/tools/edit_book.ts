@@ -4,7 +4,7 @@ import { editBook } from "../lib/manage";
 
 export default defineTool({
   description:
-    "Edit a book in 书房: metadata (title, author, desc, chips, g1/g2 theme colors, cover) and/or one chapter (by 0-based index or f like 0005.html): change chapter title, replace its paragraphs (replaceText, newline separated) or append paragraphs (appendText). Saves the JSON in the library and rebuilds the static site. Use read_chapter first to inspect original text before changing it.",
+    "Edit a book in 书架: metadata (title, author, desc, chips, g1/g2 theme colors, cover) and/or one chapter (by 0-based index or f like 0005.html): change chapter title, replace its paragraphs (replaceText, newline separated) or append paragraphs (appendText). Saves the JSON in the library and rebuilds the static site. Use read_chapter first to inspect original text before changing it.",
   inputSchema: z.object({
     slug: z.string().min(1),
     title: z.string().optional(),

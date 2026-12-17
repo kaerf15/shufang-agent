@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { getBooks } from "./library";
@@ -48,7 +48,10 @@ export async function startPrefetch(slug: string, indices: number[], voice: stri
   if (!book) return { ok: false, error: "book not found" };
   const uniq = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < book.chapters.length);
   if (!uniq.length) return { ok: false, error: "no valid chapters" };
-  if (running >= 2 && jobs.size >= 12) return { ok: false, error: "已有两个预生成任务在跑，稍后再试" };
+  for (const j of jobs.values()) {
+    if (j.state === "running" && j.slug === slug && j.voice === voice && uniq.every((i) => j.chapters.some((c) => c.i === i))) return { ok: true, job: j };
+  }
+  if (running >= 2) return { ok: false, error: "已有两个预生成任务在跑，稍后再试" };
   const chapters: JobChapter[] = uniq.map((i) => ({ i, ch: chOf(book.chapters[i].f, i), title: book.chapters[i].t, state: "pending", chunks: 0, done: 0 }));
   const job: Job = { id: randomBytes(5).toString("hex"), slug, voice, state: "running", doneChunks: 0, totalChunks: 0, chapters, createdAt: Date.now() };
   jobs.set(job.id, job);
@@ -75,7 +78,7 @@ export async function startPrefetch(slug: string, indices: number[], voice: stri
           c.state = "error"; c.error = e instanceof Error ? e.message : String(e);
         }
       }
-      job.state = job.chapters.every((c) => c.state === "done") ? "done" : "done";
+      job.state = "done";
     } catch (e) {
       job.state = "error"; job.error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -85,4 +88,3 @@ export async function startPrefetch(slug: string, indices: number[], voice: stri
   return { ok: true, job };
 }
 
-export { existsSync };

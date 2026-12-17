@@ -25,7 +25,7 @@ function findBookFile(slug: string): { file: string; book: Book } | null {
 
 export default defineTool({
   description:
-    "Generate an image with 多米 (duomiapi, default gpt-image-2.5-sunburst) and save it into 书房 assets. Use kind=cover with slug to make a book cover (saved to assets/covers/<slug>.<ext>, set as the book's cover). Use kind=illustration with slug + chapter (0-based index) to draw an illustration for that chapter and attach it (chapters[i].img). Use kind=custom (with a short English file name) for other pictures. Write a rich visual prompt yourself (scene, characters, mood, lighting, colors, style; no text/watermark in image).",
+    "Generate an image with 多米 (duomiapi, default gpt-image-2.5-sunburst) and save it into 书架 assets. Use kind=cover with slug to make a book cover (saved to assets/covers/<slug>.<ext>, set as the book's cover). Use kind=illustration with slug + chapter (0-based index) to draw an illustration for that chapter and attach it (chapters[i].img). Use kind=custom (with a short English file name) for other pictures. Write a rich visual prompt yourself (scene, characters, mood, lighting, colors, style; no text/watermark in image).",
   inputSchema: z.object({
     kind: z.enum(["cover", "illustration", "custom"]).describe("What the image is for"),
     prompt: z.string().min(4).describe("Detailed image prompt (English is fine; include mood, lighting, style; ask for no text/watermark)"),

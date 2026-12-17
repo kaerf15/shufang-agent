@@ -4,7 +4,7 @@ import { searchLibrary } from "../lib/library";
 
 export default defineTool({
   description:
-    "Full-text search inside 书房's book chapters. Returns the best matching chapters with book slug, chapter index, chapter title and a short snippet. Use it to answer questions about plots, characters, wording, endings, specific scenes. Then call read_chapter to read the actual chapter if you need details.",
+    "Full-text search inside 书架's book chapters. Returns the best matching chapters with book slug, chapter index, chapter title and a short snippet. Use it to answer questions about plots, characters, wording, endings, specific scenes. Then call read_chapter to read the actual chapter if you need details.",
   inputSchema: z.object({
     query: z.string().min(1).describe("What to look for, e.g. character names, plot keywords, a phrase"),
     slug: z.string().optional().describe("Restrict the search to one book slug"),

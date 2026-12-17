@@ -7,7 +7,7 @@ import { z } from "zod";
  */
 export default defineTool({
   description:
-    "Search the live web with DeepSeek's built-in web search (deepseek-flash). Use this to find whether a book/author exists elsewhere, latest chapter/news, or any fact not contained in 书房. Returns a synthesized answer with source URLs.",
+    "Search the live web with DeepSeek's built-in web search (deepseek-flash). Use this to find whether a book/author exists elsewhere, latest chapter/news, or any fact not contained in 书架. Returns a synthesized answer with source URLs.",
   inputSchema: z.object({
     question: z.string().min(2).describe("What to search on the web, in natural language"),
   }),

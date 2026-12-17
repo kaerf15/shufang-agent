@@ -10,11 +10,14 @@ export const APP_HTML = String.raw`<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书架">
+<meta name="description" content="书架：个人在手机上看书、听书、向 AI 提问的轻应用。">
+<meta name="robots" content="noindex,nofollow">
 <title>书架</title>
 <link rel="manifest" href="eve/v1/web/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/books/assets/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/books/assets/icons/favicon.png">
 <link rel="stylesheet" href="eve/v1/web/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"书架","applicationCategory":"BooksApplication","operatingSystem":"iOS, Android（PWA）","inLanguage":"zh-CN","description":"个人书架：在手机上看书、听书、向 AI 提问。","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}</script>
 </head>
 <body>
 <div id="app">
@@ -31,6 +34,7 @@ export const APP_HTML = String.raw`<!doctype html>
   <main id="main">
     <!-- 书架 -->
     <section class="tab" id="tab-shelf">
+      <div class="tip" id="shelfTip" hidden><span>第一次用？点书就能看；下滑自动读下一章；右上角「目录」跳章；右下角可问 AI 或听书。把本页「添加到主屏幕」还能当 App 用。</span><button id="shelfTipClose" aria-label="知道了">✕</button></div>
       <div class="searchbar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
         <input id="bookSearch" type="search" placeholder="搜索书架" autocomplete="off">
@@ -218,27 +222,6 @@ svg{display:block}
 .empty{text-align:center;color:var(--label2);padding:44px 20px;font-size:15px;line-height:1.7}
 .linkbtn{border:none;background:transparent;color:var(--blue);font-size:15px;padding:4px 6px}
 
-/* 书架（Apple Books 书库网格） */
-.book-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 20px;padding:6px 16px 28px}
-.book{display:flex;flex-direction:column;min-width:0}
-.cover-wrap{position:relative;display:block}
-.cover{display:flex;align-items:center;justify-content:center;aspect-ratio:3/4.15;border-radius:8px;padding:16px 12px;
-  background:linear-gradient(160deg,var(--g1,#8e8e93),var(--g2,#3a3a3c));box-shadow:0 1px 2px rgba(0,0,0,.14),0 8px 18px rgba(0,0,0,.16);
-  overflow:hidden;position:relative}
-.cover::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.22) 0,rgba(255,255,255,0) 7%,rgba(0,0,0,.10) 100%)}
-.cover span{position:relative;font-family:"Songti SC","STSong","Noto Serif SC",serif;font-weight:700;color:#fff;
-  font-size:17px;line-height:1.4;text-align:center;letter-spacing:.04em;text-shadow:0 1px 2px rgba(0,0,0,.25);
-  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.cover:active{transform:scale(.97);transition:transform .15s}
-.askbtn{position:absolute;right:7px;bottom:7px;width:30px;height:30px;border-radius:50%;border:none;
-  background:rgba(28,28,30,.5);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;
-  display:flex;align-items:center;justify-content:center;padding:0}
-.askbtn svg{width:15px;height:15px}
-.askbtn:active{transform:scale(.9)}
-.book h3{margin:8px 2px 0;font-size:14.5px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.book .meta{margin:2px 2px 0;font-size:12px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.book .status{margin:1px 2px 0;font-size:11.5px;color:var(--label3)}
-
 /* 书源（设置风格分组列表） */
 .group{margin:8px 16px;background:var(--card);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
 .site-row{display:flex;align-items:center;gap:12px;padding:11px 14px;position:relative;border-bottom:.5px solid var(--sep);cursor:pointer}
@@ -352,7 +335,6 @@ svg{display:block}
 .round-btn.stop{background:var(--label);color:var(--bg)}
 .round-btn.stop:active{transform:scale(.94)}
 
-.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 
 /* ================= 书架列表（iOS 列表） ================= */
 .nav-title{padding:0 86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -405,14 +387,6 @@ svg{display:block}
 .rd-fig{margin:0 0 20px}
 .rd-fig img{width:100%;display:block;border-radius:12px}
 .reader-article p{margin:0 0 .92em;text-indent:2em}
-.rd-nav{display:flex;gap:10px;margin:30px 0 12px}
-.rd-nav button{flex:1;border:none;border-radius:12px;padding:11px 6px;background:var(--fill);color:var(--label);font-size:14.5px;font-weight:600}
-.rd-nav button:disabled{opacity:.35}
-.rd-nav button:active{background:var(--fill2)}
-.rd-end{text-align:center;font-size:12px;color:var(--label3);margin-bottom:10px}
-.rd-listen{position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:47;display:flex;align-items:center;gap:6px;border:none;
-  padding:11px 17px;border-radius:999px;background:var(--blue);color:#fff;font-size:15px;font-weight:600;box-shadow:0 8px 22px rgba(0,90,255,.35)}
-.ttsing .rd-listen{display:none}
 
 /* 听书播放条 */
 .ttsbar{position:fixed;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:48;display:flex;align-items:center;gap:7px;
@@ -463,9 +437,14 @@ svg{display:block}
 .lch-cache{flex:none;border:none;background:var(--fill);color:var(--blue);border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:600}
 .lch-cache[disabled]{opacity:.45}
 .lch-cache.done{color:var(--green)}
+
+.tip{display:flex;gap:8px;align-items:flex-start;margin:10px 16px 0;padding:10px 12px;border-radius:12px;background:var(--fill);color:var(--label2);font-size:12.5px;line-height:1.55}
+.tip[hidden]{display:none}
+.tip button{flex:none;border:none;background:transparent;color:var(--label2);font-size:13px;padding:0 2px}
+.rd-fabs button svg{display:block}
 `;
 
-export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源 / 助手） */
+export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
 (function () {
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -473,9 +452,9 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
   var toastEl = $('#toast'), toastTimer = null;
-  function toast(t) {
+  function toast(t, ms) {
     toastEl.textContent = t; toastEl.classList.add('on');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 2200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, ms || 2200);
   }
 
   /* ================= 导航 / 标签 ================= */
@@ -629,10 +608,11 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
       reader.index = i0; reader.chapter = ch;
       var h = '<article class="reader-article" id="readerArticle">' + sectionHtml(ch) +
         '<div class="rd-sentinel" id="rdSentinel">' + (i0 >= ch.total - 1 ? '已读完最后一章' : '向下滑，自动加载下一章…') + '</div></article>' +
-        '<div class="rd-fabs"><button id="rdAsk">✦ 问 AI</button><button id="rdListen">🎧 听书</button></div>';
+        '<div class="rd-fabs"><button id="rdAsk"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg>问 AI</button><button id="rdListen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="2"/><rect x="17" y="14" width="4" height="6" rx="2"/></svg>听书</button></div>';
       pageBody.innerHTML = h;
       var art = $('#readerArticle'); if (art) art.style.fontSize = reader.fs + 'px';
       $('#pageToc').hidden = false; $('#pageFs').hidden = false; $('#pageFs').textContent = 'Aa';
+      if (!localStorage.getItem('shudan.tip.reader')) { try { localStorage.setItem('shudan.tip.reader', '1'); } catch (e) { } setTimeout(function () { toast('下滑自动读下一章 · 右上角「目录」可跳章 · 右下角能问 AI 或听书', 4600); }, 500); }
       pageOpen(); pageView.scrollTop = 0; updateReaderTitle(i0);
       saveProgress(reader.book.slug, i0, frac || 0);
       $('#rdAsk').onclick = openAiSheet;
@@ -774,7 +754,6 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   /* ---------- 听书（沿用 books-tts 后端：/books/api） ---------- */
   var TTS_API = '/books/api';
   var tts = { active: false, chunks: 0, idx: 0, playing: false, loading: false, bookSlug: '', ch: '', title: '', index: -1, mode: 'single', cast: null, preferCast: localStorage.getItem('shudan.cast') !== '0', voice: localStorage.getItem('shudan.voice') || 'zh_female_vv_uranus_bigtts', rate: parseFloat(localStorage.getItem('shudan.rate') || '1') || 1, voices: null, audio: null, bar: null };
-  function voiceLabel() { var v = (tts.voices || []).filter(function (x) { return x.id === tts.voice; })[0]; return v ? v.label : '音色'; }
   function ensureVoices(cb) { if (tts.voices) { cb && cb(); return; } fetch(TTS_API + '/voices').then(function (r) { return r.json(); }).then(function (d) { tts.voices = d.voices || []; cb && cb(); }).catch(function () { cb && cb(); }); }
   function fmtCh(f) { return (f || '').replace(/\.html?$/, ''); }
   function stopTTS() {
@@ -1057,7 +1036,7 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
     try { localStorage.setItem('shufang.agent.v4', JSON.stringify({ sid: chat.sid, msgs: chat.msgs.slice(-80), base: chat.base })); } catch (e) { }
   }
   var SUGGS = [
-    ['推荐几本母子纯爱、结局好的书', '从书房 54 本里挑，带理由'],
+    ['推荐几本母子纯爱、结局好的书', '从书架 54 本里挑，带理由'],
     ['《仙母种情录》讲了什么？', '搜全书内容，带章节出处'],
     ['书源库里有哪些找书的网站？', '查你记录过的书源'],
     ['帮我上网找《江山风月剑》', '联网搜索，看有没有别的版本']
@@ -1339,6 +1318,8 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
   loadBooks(); loadSites();
+  if (!localStorage.getItem('shudan.tip.shelf')) { var st = $('#shelfTip'); if (st) st.hidden = false; }
+  var stc = $('#shelfTipClose'); if (stc) stc.onclick = function () { try { localStorage.setItem('shudan.tip.shelf', '1'); } catch (e) { } $('#shelfTip').hidden = true; };
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('eve/v1/web/sw.js', { scope: '/books/agent/' }).catch(function () { /* SW 不可用不影响使用 */ });

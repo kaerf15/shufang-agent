@@ -5,7 +5,7 @@ import { listOff, shelfOff, shelfOn } from "../lib/manage";
 
 export default defineTool({
   description:
-    "Manage which books are on the 书房 shelf. action=shelf_off: take a book off the shelf (moved to books_off, recoverable, not deleted, static site rebuilt). action=shelf_on: put a previously off-shelf book back. action=list_off: show off-shelf books. After shelf changes the list_books / search_library tools immediately reflect it.",
+    "Manage which books are on the 书架 shelf. action=shelf_off: take a book off the shelf (moved to books_off, recoverable, not deleted, static site rebuilt). action=shelf_on: put a previously off-shelf book back. action=list_off: show off-shelf books. After shelf changes the list_books / search_library tools immediately reflect it.",
   inputSchema: z.object({
     action: z.enum(["shelf_off", "shelf_on", "list_off"]),
     slug: z.string().optional().describe("Book slug (required for shelf_off / shelf_on)"),

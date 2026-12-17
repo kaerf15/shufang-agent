@@ -27,7 +27,7 @@ function findBookFile(dir: string, slug: string): string | null {
 }
 
 /**
- * 数据变更后同步生成听书后端读取的极简章节 HTML（旧书房静态站已下线，不再构建网页）。
+ * 数据变更后同步生成听书后端读取的极简章节 HTML（旧书架静态站已下线，不再构建网页）。
  * 等价于 `node scripts/build-tts-webroot.mjs`。
  */
 export function rebuildSite(): { ok: boolean; stdout: string; stderr: string } {
@@ -128,7 +128,3 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
   };
 }
 
-/** 新书数据目录里已知的 slug（供模型确认）。 */
-export function knownSlugs(): string[] {
-  return getBooks().map((b) => b.slug);
-}

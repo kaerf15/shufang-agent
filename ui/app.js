@@ -1,4 +1,4 @@
-/* 书房 App · 单页前端（书架 / 书源 / 助手） */
+/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
 (function () {
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -6,9 +6,9 @@
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
   var toastEl = $('#toast'), toastTimer = null;
-  function toast(t) {
+  function toast(t, ms) {
     toastEl.textContent = t; toastEl.classList.add('on');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 2200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, ms || 2200);
   }
 
   /* ================= 导航 / 标签 ================= */
@@ -162,10 +162,11 @@
       reader.index = i0; reader.chapter = ch;
       var h = '<article class="reader-article" id="readerArticle">' + sectionHtml(ch) +
         '<div class="rd-sentinel" id="rdSentinel">' + (i0 >= ch.total - 1 ? '已读完最后一章' : '向下滑，自动加载下一章…') + '</div></article>' +
-        '<div class="rd-fabs"><button id="rdAsk">✦ 问 AI</button><button id="rdListen">🎧 听书</button></div>';
+        '<div class="rd-fabs"><button id="rdAsk"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg>问 AI</button><button id="rdListen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="2"/><rect x="17" y="14" width="4" height="6" rx="2"/></svg>听书</button></div>';
       pageBody.innerHTML = h;
       var art = $('#readerArticle'); if (art) art.style.fontSize = reader.fs + 'px';
       $('#pageToc').hidden = false; $('#pageFs').hidden = false; $('#pageFs').textContent = 'Aa';
+      if (!localStorage.getItem('shudan.tip.reader')) { try { localStorage.setItem('shudan.tip.reader', '1'); } catch (e) { } setTimeout(function () { toast('下滑自动读下一章 · 右上角「目录」可跳章 · 右下角能问 AI 或听书', 4600); }, 500); }
       pageOpen(); pageView.scrollTop = 0; updateReaderTitle(i0);
       saveProgress(reader.book.slug, i0, frac || 0);
       $('#rdAsk').onclick = openAiSheet;
@@ -307,7 +308,6 @@
   /* ---------- 听书（沿用 books-tts 后端：/books/api） ---------- */
   var TTS_API = '/books/api';
   var tts = { active: false, chunks: 0, idx: 0, playing: false, loading: false, bookSlug: '', ch: '', title: '', index: -1, mode: 'single', cast: null, preferCast: localStorage.getItem('shudan.cast') !== '0', voice: localStorage.getItem('shudan.voice') || 'zh_female_vv_uranus_bigtts', rate: parseFloat(localStorage.getItem('shudan.rate') || '1') || 1, voices: null, audio: null, bar: null };
-  function voiceLabel() { var v = (tts.voices || []).filter(function (x) { return x.id === tts.voice; })[0]; return v ? v.label : '音色'; }
   function ensureVoices(cb) { if (tts.voices) { cb && cb(); return; } fetch(TTS_API + '/voices').then(function (r) { return r.json(); }).then(function (d) { tts.voices = d.voices || []; cb && cb(); }).catch(function () { cb && cb(); }); }
   function fmtCh(f) { return (f || '').replace(/\.html?$/, ''); }
   function stopTTS() {
@@ -590,7 +590,7 @@
     try { localStorage.setItem('shufang.agent.v4', JSON.stringify({ sid: chat.sid, msgs: chat.msgs.slice(-80), base: chat.base })); } catch (e) { }
   }
   var SUGGS = [
-    ['推荐几本母子纯爱、结局好的书', '从书房 54 本里挑，带理由'],
+    ['推荐几本母子纯爱、结局好的书', '从书架 54 本里挑，带理由'],
     ['《仙母种情录》讲了什么？', '搜全书内容，带章节出处'],
     ['书源库里有哪些找书的网站？', '查你记录过的书源'],
     ['帮我上网找《江山风月剑》', '联网搜索，看有没有别的版本']
@@ -872,6 +872,8 @@
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
   loadBooks(); loadSites();
+  if (!localStorage.getItem('shudan.tip.shelf')) { var st = $('#shelfTip'); if (st) st.hidden = false; }
+  var stc = $('#shelfTipClose'); if (stc) stc.onclick = function () { try { localStorage.setItem('shudan.tip.shelf', '1'); } catch (e) { } $('#shelfTip').hidden = true; };
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('eve/v1/web/sw.js', { scope: '/books/agent/' }).catch(function () { /* SW 不可用不影响使用 */ });

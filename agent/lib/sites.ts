@@ -134,13 +134,16 @@ function cleanTags(input: unknown): string[] {
 function normalizeUrl(u: string): string {
   const t = u.trim();
   if (!t) return t;
-  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+  if (/^https?:\/\//i.test(t)) return t;
+  // 其它协议（javascript: / data: / file: 等）一律拒绝，只接受 http(s)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return "";
+  return `https://${t}`;
 }
 
 export function addSite(input: { name?: string; url: string; type?: string; note?: string; tags?: unknown }): Site {
   const sites = loadSites();
   const url = normalizeUrl(String(input.url || ""));
-  if (!url) throw new Error("url is required");
+  if (!url) throw new Error("网址需要以 http:// 或 https:// 开头");
   const existing = sites.find((s) => s.url === url);
   if (existing) {
     if (input.note) existing.note = String(input.note).slice(0, 600);
@@ -184,7 +187,7 @@ export function searchSites(query?: string): Site[] {
   const terms = q.split(/\s+/).filter(Boolean);
   return sites.filter((s) => {
     const hay = `${s.name} ${s.url} ${s.type || ""} ${s.note || ""} ${(s.tags || []).join(" ")}`.toLowerCase();
-    return terms.some((t) => hay.includes(t));
+    return terms.every((t) => hay.includes(t));
   });
 }
 
@@ -196,7 +199,11 @@ export function updateSite(key: string, patch: { name?: string; url?: string; ty
   const site = sites.find((s) => s.id === k || s.url === k || s.url === normalizeUrl(k));
   if (!site) return null;
   if (patch.name !== undefined) site.name = String(patch.name).trim().slice(0, 60) || site.name;
-  if (patch.url !== undefined && String(patch.url).trim()) site.url = normalizeUrl(String(patch.url));
+  if (patch.url !== undefined && String(patch.url).trim()) {
+    const next = normalizeUrl(String(patch.url));
+    if (!next) throw new Error("网址需要以 http:// 或 https:// 开头");
+    site.url = next;
+  }
   if (patch.type !== undefined) site.type = String(patch.type).trim().slice(0, 40);
   if (patch.note !== undefined) site.note = String(patch.note).trim().slice(0, 600);
   if (patch.tags !== undefined) site.tags = cleanTags(patch.tags);
