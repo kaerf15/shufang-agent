@@ -39,44 +39,221 @@
   });
   window.addEventListener('hashchange', function () { showTab(tabFromHash(), false); });
 
-  /* ================= 书架 ================= */
+  /* ================= 书架（列表 / 详情 / 阅读器 / 听书） ================= */
   var shelf = { books: [], loaded: false };
+  var PROG_KEY = 'shudan.progress.v1';
+  var progress = {};
+  try { progress = JSON.parse(localStorage.getItem(PROG_KEY) || '{}') || {}; } catch (e) { progress = {}; }
+  function saveProgress(slug, i, frac) {
+    progress[slug] = { i: i, frac: frac || 0, ts: Date.now() };
+    try { localStorage.setItem(PROG_KEY, JSON.stringify(progress)); } catch (e) { }
+  }
   function loadBooks() {
     fetch('eve/v1/web/books').then(function (r) { return r.json(); }).then(function (d) {
       shelf.books = d.books || []; shelf.loaded = true; renderBooks();
-    }).catch(function (e) { $('#bookGrid').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
+    }).catch(function (e) { $('#bookList').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
   }
   function renderBooks() {
     var kw = ($('#bookSearch').value || '').trim().toLowerCase();
     var arr = shelf.books.filter(function (b) { return !kw || (b.title + ' ' + b.author).toLowerCase().indexOf(kw) >= 0; });
     $('#bookCount').textContent = (kw ? '找到 ' + arr.length + ' 本' : '共 ' + shelf.books.length + ' 本');
     $('#bookEmpty').hidden = arr.length > 0;
-    var h = '';
+    if (!arr.length) { $('#bookList').innerHTML = ''; return; }
+    var h = '<div class="book-list">';
     for (var i = 0; i < arr.length; i++) {
-      var b = arr[i];
-      var ask = '介绍一下《' + b.title + '》这本书的主要剧情、人物和看点，结局怎么样？';
-      h += '<div class="book">' +
-        '<div class="cover-wrap">' +
-        '<a class="cover" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '" href="../' + encodeURIComponent(b.slug) + '/index.html" aria-label="阅读' + esc(b.title) + '">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="" loading="lazy">' : '<span>' + esc(b.title) + '</span>') + '</a>' +
-        '<button class="askbtn" data-ask="' + esc(ask) + '" aria-label="问AI"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg></button>' +
-        '</div>' +
-        '<h3>' + esc(b.title) + '</h3>' +
-        '<p class="meta">' + esc(b.author) + ' · ' + b.chapters + ' 节 · ' + b.wan + ' 万字</p>' +
-        '<p class="status">' + esc(b.status || '') + '</p>' +
-        '</div>';
+      var b = arr[i], p = progress[b.slug];
+      h += '<button class="book-row" data-slug="' + esc(b.slug) + '">' +
+        '<span class="thumb" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="" loading="lazy">' : esc(b.title.slice(0, 3))) + '</span>' +
+        '<span class="brow-main"><span class="brow-title">' + esc(b.title) + '</span>' +
+        '<span class="brow-meta">' + esc(b.author) + ' · ' + b.chapters + ' 节 · ' + b.wan + ' 万字' + (b.status ? ' · ' + esc(b.status) : '') + '</span>' +
+        (p ? '<span class="brow-prog">继续阅读 · 第 ' + (p.i + 1) + ' 节</span>' : '') + '</span>' +
+        '<span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>' +
+        '</button>';
     }
-    $('#bookGrid').innerHTML = h;
+    h += '</div>';
+    $('#bookList').innerHTML = h;
   }
   $('#bookSearch').addEventListener('input', renderBooks);
-  $('#bookGrid').addEventListener('click', function (e) {
-    var b = e.target.closest('.askbtn'); if (!b) return;
-    e.preventDefault();
-    askAssistant(b.getAttribute('data-ask'));
+  $('#bookList').addEventListener('click', function (e) {
+    var r = e.target.closest('.book-row'); if (r) openBook(r.getAttribute('data-slug'));
   });
-  function askAssistant(q) {
-    // 同页切换（不刷新），带上下文直接开问
-    showTab('assistant', true);
-    setTimeout(function () { sendMessage(q); }, 60);
+
+  /* ---------- 页面栈：书架 → 详情 → 阅读 ---------- */
+  var pageView = $('#pageView'), pageBody = $('#pageBody');
+  var reader = { book: null, index: -1, chapter: null, view: 'shelf', fs: parseFloat(localStorage.getItem('shudan.fs') || '17.5') || 17.5 };
+  var tocLimit = 200;
+  function pageOpen() { pageView.hidden = false; document.body.classList.add('page-open'); }
+  function saveCurrentFrac() {
+    if (reader.view !== 'reader' || !reader.book) return;
+    var max = pageView.scrollHeight - pageView.clientHeight;
+    var frac = max > 0 ? Math.min(1, Math.max(0, pageView.scrollTop / max)) : 0;
+    saveProgress(reader.book.slug, reader.index, frac);
+  }
+  function closePage() { stopTTS(); saveCurrentFrac(); reader.view = 'shelf'; reader.book = null; pageView.hidden = true; document.body.classList.remove('page-open'); renderBooks(); }
+  function openBook(slug) {
+    stopTTS(); reader.view = 'detail'; tocLimit = 200;
+    fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) {
+      if (b.error) { toast(b.error); return; }
+      reader.book = b; reader.index = -1; reader.chapter = null; pageOpen(); renderDetail();
+    }).catch(function (e) { toast('加载失败：' + e.message); });
+  }
+  function coverHtml(b, cls) {
+    return '<div class="' + cls + '" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="">' : '<span>' + esc(b.title) + '</span>') + '</div>';
+  }
+  function renderDetail() {
+    stopTTS();
+    var b = reader.book; if (!b) return;
+    reader.view = 'detail';
+    var p = progress[b.slug]; var cur = p ? Math.min(p.i, b.toc.length - 1) : 0;
+    $('#pageTitle').textContent = b.title; $('#pageFs').hidden = true;
+    var h = '<section class="detail-hero">' + coverHtml(b, 'detail-cover') +
+      '<div class="detail-info"><h1>' + esc(b.title) + '</h1><p class="detail-author">' + esc(b.author) + '</p>' +
+      '<div class="detail-chips"><span>' + b.chapters + ' 节</span><span>' + b.wan + ' 万字</span>' + (b.status ? '<span>' + esc(b.status) + '</span>' : '') + '</div></div></section>' +
+      '<div class="detail-actions"><button class="bigbtn" id="btnContinue">' + (p ? '继续阅读 · 第 ' + (cur + 1) + ' 节' : '开始阅读') + '</button></div>' +
+      (b.desc ? '<p class="detail-desc">' + esc(b.desc) + '</p>' : '') +
+      '<div class="section-head"><span>目录 · 共 ' + b.chapters + ' 节</span><span class="hint">' + (p ? '上次读到第 ' + (cur + 1) + ' 节' : '还没开始读') + '</span></div>' +
+      '<div class="group" id="tocGroup"></div><div class="toc-more"><button class="linkbtn" id="tocMore" hidden>显示更多章节</button></div>';
+    pageBody.innerHTML = h; renderToc(tocLimit);
+    $('#btnContinue').onclick = function () { openChapter(cur, p && p.i === cur ? p.frac : 0); };
+    $('#tocMore').onclick = function () { tocLimit += 300; renderToc(tocLimit); };
+    pageView.scrollTop = 0;
+  }
+  function renderToc(limit) {
+    var b = reader.book; if (!b) return;
+    var p = progress[b.slug]; var cur = p ? p.i : -1;
+    var rows = '';
+    for (var i = 0; i < Math.min(limit, b.toc.length); i++) {
+      rows += '<button class="toc-row' + (i === cur ? ' now' : '') + '" data-i="' + i + '"><span><span class="toc-num">' + (i + 1) + '</span>' + esc(b.toc[i].t) + '</span>' + (i === cur ? '<span class="toc-cur">上次读到</span>' : '') + '</button>';
+    }
+    var g = $('#tocGroup'); if (g) g.innerHTML = rows;
+    var m = $('#tocMore'); if (m) m.hidden = b.toc.length <= limit;
+  }
+  pageBody.addEventListener('click', function (e) {
+    var t = e.target.closest('.toc-row'); if (t) openChapter(parseInt(t.getAttribute('data-i'), 10), 0);
+  });
+  async function openChapter(i, frac) {
+    if (!reader.book) return;
+    stopTTS();
+    try {
+      var r = await fetch('eve/v1/web/chapter?slug=' + encodeURIComponent(reader.book.slug) + '&i=' + i);
+      var ch = await r.json();
+      if (ch.error) { toast(ch.error); return; }
+      reader.index = i; reader.chapter = ch; reader.view = 'reader';
+      $('#pageTitle').textContent = reader.book.title + ' · ' + (i + 1) + '/' + ch.total;
+      $('#pageFs').hidden = false; $('#pageFs').textContent = 'Aa';
+      var h = '<article class="reader-article" id="readerArticle"><h1 class="rd-title">' + esc(ch.title) + '</h1>';
+      if (ch.imageUrl) h += '<figure class="rd-fig"><img src="' + esc(ch.imageUrl) + '" alt="" loading="lazy"></figure>';
+      for (var k = 0; k < ch.paragraphs.length; k++) h += '<p>' + esc(ch.paragraphs[k]) + '</p>';
+      h += '<div class="rd-nav"><button id="rdPrev"' + (i <= 0 ? ' disabled' : '') + '>‹ 上一节</button><button id="rdToc">目录</button><button id="rdNext"' + (i >= ch.total - 1 ? ' disabled' : '') + '>下一节 ›</button></div>' +
+        '<div class="rd-end">第 ' + (i + 1) + ' / ' + ch.total + ' 节</div></article>' +
+        '<button class="rd-listen" id="rdListen">🎧 听书</button>';
+      pageBody.innerHTML = h;
+      var art = $('#readerArticle'); if (art) art.style.fontSize = reader.fs + 'px';
+      pageOpen(); pageView.scrollTop = 0; saveProgress(reader.book.slug, i, frac || 0); renderBooks();
+      $('#rdPrev').onclick = function () { if (i > 0) openChapter(i - 1, 0); };
+      $('#rdNext').onclick = function () { if (i < ch.total - 1) openChapter(i + 1, 0); };
+      $('#rdToc').onclick = function () { renderDetail(); };
+      $('#rdListen').onclick = function () { startTTS(); };
+      if (frac && frac > 0) { requestAnimationFrame(function () { var max = pageView.scrollHeight - pageView.clientHeight; pageView.scrollTop = Math.round(max * frac); }); }
+    } catch (e) { toast('章节加载失败：' + e.message); }
+  }
+  $('#pageBack').addEventListener('click', function () {
+    if (reader.view === 'reader') { saveCurrentFrac(); stopTTS(); renderDetail(); }
+    else { closePage(); }
+  });
+  $('#pageFs').addEventListener('click', function () {
+    if (reader.view !== 'reader') return;
+    var sizes = [15.5, 17, 18.5, 20, 22];
+    var idx = sizes.indexOf(reader.fs); reader.fs = sizes[(idx + 1) % sizes.length];
+    try { localStorage.setItem('shudan.fs', String(reader.fs)); } catch (e) { }
+    var art = $('#readerArticle'); if (art) art.style.fontSize = reader.fs + 'px';
+    toast('字号 ' + reader.fs + 'px');
+  });
+
+  /* ---------- 听书（沿用 books-tts 后端：/books/api） ---------- */
+  var TTS_API = '/books/api';
+  var tts = { active: false, chunks: 0, idx: 0, playing: false, loading: false, voice: localStorage.getItem('shudan.voice') || 'zh_female_vv_uranus_bigtts', rate: parseFloat(localStorage.getItem('shudan.rate') || '1') || 1, voices: null, audio: null, bar: null };
+  function voiceLabel() { var v = (tts.voices || []).filter(function (x) { return x.id === tts.voice; })[0]; return v ? v.label : '音色'; }
+  function ensureVoices(cb) { if (tts.voices) { cb && cb(); return; } fetch(TTS_API + '/voices').then(function (r) { return r.json(); }).then(function (d) { tts.voices = d.voices || []; cb && cb(); }).catch(function () { cb && cb(); }); }
+  function fmtCh(f) { return (f || '').replace(/\.html?$/, ''); }
+  function stopTTS() {
+    if (tts.audio) { try { tts.audio.pause(); tts.audio.removeAttribute('src'); tts.audio.load(); } catch (e) { } tts.audio = null; }
+    tts.active = false; tts.playing = false; tts.loading = false; tts.chunks = 0; tts.idx = 0;
+    if (tts.bar) { try { tts.bar.remove(); } catch (e) { } tts.bar = null; }
+    pageView.classList.remove('ttsing');
+  }
+  function ttsRenderBar() {
+    if (!tts.bar) { tts.bar = document.createElement('div'); tts.bar.className = 'ttsbar'; pageBody.appendChild(tts.bar); }
+    pageView.classList.add('ttsing');
+    var rateTxt = String(tts.rate).replace(/0+$/, '').replace(/\.$/, '') + '×';
+    tts.bar.innerHTML = '<button id="ttsPrev" aria-label="上一段">‹</button>' +
+      '<button id="ttsPlay" class="play" aria-label="播放或暂停">' + (tts.loading ? '…' : (tts.playing ? '❚❚' : '▶')) + '</button>' +
+      '<button id="ttsNext" aria-label="下一段">›</button>' +
+      '<div class="tts-info"><b>' + (tts.loading ? '正在合成语音…' : '听书 · 第 ' + (tts.idx + 1) + ' / ' + tts.chunks + ' 段') + '</b><small>' + esc(reader.chapter ? reader.chapter.title : '') + '</small></div>' +
+      '<button class="vbtn" id="ttsVoice">' + esc(voiceLabel()) + '</button>' +
+      '<button class="rbtn" id="ttsRate">' + rateTxt + '</button>' +
+      '<button id="ttsClose" aria-label="关闭">✕</button>';
+    $('#ttsPlay').onclick = function () { ttsToggle(); };
+    $('#ttsPrev').onclick = function () { if (tts.idx > 0) { tts.idx--; ttsPlaySeg(); } };
+    $('#ttsNext').onclick = function () { if (tts.idx < tts.chunks - 1) { tts.idx++; ttsPlaySeg(); } };
+    $('#ttsClose').onclick = function () { stopTTS(); };
+    $('#ttsRate').onclick = function () {
+      var rates = [1, 1.25, 1.5, 2]; tts.rate = rates[(rates.indexOf(tts.rate) + 1) % rates.length] || 1;
+      try { localStorage.setItem('shudan.rate', String(tts.rate)); } catch (e) { }
+      if (tts.audio) tts.audio.playbackRate = tts.rate;
+      ttsRenderBar();
+    };
+    $('#ttsVoice').onclick = function () {
+      ensureVoices(function () {
+        if (!tts.voices || !tts.voices.length) return;
+        var ids = tts.voices.map(function (v) { return v.id; });
+        tts.voice = ids[(ids.indexOf(tts.voice) + 1) % ids.length];
+        try { localStorage.setItem('shudan.voice', tts.voice); } catch (e) { }
+        startTTS();
+      });
+    };
+  }
+  function ttsSegUrl() { return TTS_API + '/seg?book=' + encodeURIComponent(reader.book.slug) + '&ch=' + encodeURIComponent(fmtCh(reader.chapter.f)) + '&voice=' + encodeURIComponent(tts.voice) + '&i=' + tts.idx; }
+  function ttsPlaySeg() {
+    if (!tts.active) return;
+    if (!tts.audio) {
+      tts.audio = new Audio(); tts.audio.preload = 'auto';
+      tts.audio.addEventListener('ended', function () {
+        if (!tts.active) return;
+        if (tts.idx < tts.chunks - 1) { tts.idx++; ttsPlaySeg(); }
+        else { tts.playing = false; tts.loading = true; ttsRenderBar(); toast('本章听完啦'); }
+      });
+      tts.audio.addEventListener('playing', function () { tts.playing = true; tts.loading = false; ttsRenderBar(); });
+      tts.audio.addEventListener('pause', function () { if (tts.active && tts.playing) { tts.playing = false; ttsRenderBar(); } });
+      tts.audio.addEventListener('error', function () { if (!tts.active) return; tts.loading = false; tts.playing = false; ttsRenderBar(); toast('语音加载失败，点 ▶ 重试'); });
+    }
+    try { tts.audio.pause(); } catch (e) { }
+    tts.audio.src = ttsSegUrl(); tts.audio.playbackRate = tts.rate;
+    tts.loading = true; tts.playing = false; ttsRenderBar();
+    var pr = tts.audio.play();
+    if (pr && pr.catch) pr.catch(function () { tts.loading = false; tts.playing = false; ttsRenderBar(); });
+  }
+  function ttsToggle() {
+    if (!tts.audio) return;
+    if (tts.playing) { tts.audio.pause(); tts.playing = false; ttsRenderBar(); return; }
+    tts.loading = true; ttsRenderBar();
+    try { tts.audio.playbackRate = tts.rate; } catch (e) { }
+    var pr = tts.audio.play();
+    if (pr && pr.catch) pr.catch(function () { tts.loading = false; tts.playing = false; ttsRenderBar(); });
+  }
+  async function startTTS() {
+    if (!reader.book || !reader.chapter) return;
+    stopTTS();
+    tts.active = true; ensureVoices(); tts.chunks = 1; tts.idx = 0; tts.loading = true; ttsRenderBar();
+    try {
+      var r = await fetch(TTS_API + '/meta?book=' + encodeURIComponent(reader.book.slug) + '&ch=' + encodeURIComponent(fmtCh(reader.chapter.f)) + '&voice=' + encodeURIComponent(tts.voice));
+      var m = await r.json();
+      if (!r.ok || m.error) throw new Error(m.error || ('HTTP ' + r.status));
+      if (!tts.active) return;
+      tts.chunks = (m.chunks && m.chunks.length) || 0;
+      if (!tts.chunks) throw new Error('本章没有可朗读的内容');
+      ttsPlaySeg();
+    } catch (e) { if (tts.active) { toast('听书准备失败：' + e.message); stopTTS(); } }
   }
 
   /* ================= 书源 ================= */

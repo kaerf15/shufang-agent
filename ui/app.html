@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>书房</title>
+<title>书架</title>
 <link rel="stylesheet" href="eve/v1/web/app.css">
 </head>
 <body>
@@ -30,7 +30,7 @@
         <input id="bookSearch" type="search" placeholder="搜索书架" autocomplete="off">
       </div>
       <div class="section-head"><span id="bookCount">书架</span></div>
-      <div class="book-grid" id="bookGrid"></div>
+      <div id="bookList"></div>
       <div class="empty" id="bookEmpty" hidden>没有找到书</div>
     </section>
 
@@ -51,7 +51,7 @@
         <div id="chatEmpty">
           <div class="hero">
             <div class="hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5z"/><path d="M4 21a2.5 2.5 0 0 1 2.5-2.5H20"/><path d="M9 8h7M9 11.5h4"/></svg></div>
-            <h2>书房助手</h2>
+            <h2>书架助手</h2>
             <p>DeepSeek Flash · 问剧情、查原文、找书、记书源</p>
           </div>
           <div class="suggest" id="suggest"></div>
@@ -83,6 +83,16 @@
       <span>助手</span>
     </button>
   </nav>
+</div>
+
+<!-- 详情页 / 阅读器 -->
+<div class="page-view" id="pageView" hidden>
+  <header class="nav">
+    <div class="nav-side left"><button class="nav-btn" id="pageBack">‹ 书架</button></div>
+    <div class="nav-title" id="pageTitle"></div>
+    <div class="nav-side right"><button class="nav-btn" id="pageFs" hidden>Aa</button></div>
+  </header>
+  <div class="page-body" id="pageBody"></div>
 </div>
 
 <!-- 添加书源 Sheet -->

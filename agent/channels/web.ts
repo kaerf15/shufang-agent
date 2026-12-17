@@ -42,6 +42,38 @@ export default defineChannel({
       return Response.json({ count: books.length, books });
     }),
 
+    // ---------- 阅读器：书籍详情（目录）与单章正文 ----------
+    GET("/eve/v1/web/book", async (request) => {
+      const slug = new URL(request.url).searchParams.get("slug") || "";
+      const b = getBooks().find((x) => x.slug === slug);
+      if (!b) return Response.json({ error: "book not found" }, { status: 404 });
+      return Response.json({
+        ...bookStats(b),
+        g1: (b as { g1?: string }).g1 || "#8e8e93",
+        g2: (b as { g2?: string }).g2 || "#3a3a3c",
+        toc: b.chapters.map((c, i) => ({ i, t: c.t, f: c.f || "" })),
+      });
+    }),
+    GET("/eve/v1/web/chapter", async (request) => {
+      const u = new URL(request.url);
+      const slug = u.searchParams.get("slug") || "";
+      const i = parseInt(u.searchParams.get("i") || "-1", 10);
+      const b = getBooks().find((x) => x.slug === slug);
+      if (!b) return Response.json({ error: "book not found" }, { status: 404 });
+      if (!Number.isInteger(i) || i < 0 || i >= b.chapters.length) return Response.json({ error: "chapter out of range" }, { status: 404 });
+      const c = b.chapters[i];
+      return Response.json({
+        slug,
+        book: b.title,
+        index: i,
+        total: b.chapters.length,
+        title: c.t,
+        f: c.f || "",
+        paragraphs: c.p || [],
+        imageUrl: c.img ? `/books/assets/${encodeURIComponent(slug)}/${encodeURIComponent(c.img)}` : "",
+      });
+    }),
+
     // ---------- 书源库（知识库） ----------
     GET("/eve/v1/web/sites", async (request) => {
       const q = new URL(request.url).searchParams.get("q") || "";
