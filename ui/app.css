@@ -310,3 +310,5 @@ svg{display:block}
 .ai-pill .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .9s linear infinite;display:block}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pillIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+
+.round-btn.mic.busy{opacity:.45;animation:pulse 1s infinite}

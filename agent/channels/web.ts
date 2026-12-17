@@ -1,4 +1,8 @@
 import { defineChannel, DELETE, GET, POST } from "eve/channels";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { bookStats, getBooks } from "../lib/library";
 import { addSite, removeSite, searchSites } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
@@ -26,11 +30,11 @@ const MANIFEST = {
 };
 
 const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
-const CACHE = 'shudan-shell-v1-20261219g';
+const CACHE = 'shudan-shell-v1-20261219h';
 const SHELL = [
   '/books/agent/',
-  '/books/agent/eve/v1/web/app.css?v=20261219g',
-  '/books/agent/eve/v1/web/app.js?v=20261219g',
+  '/books/agent/eve/v1/web/app.css?v=20261219h',
+  '/books/agent/eve/v1/web/app.js?v=20261219h',
   '/books/agent/eve/v1/web/manifest.webmanifest',
   '/books/assets/icons/icon-192.png',
   '/books/assets/icons/icon-512.png',
@@ -67,12 +71,30 @@ self.addEventListener('fetch', function (e) {
 });
 `;
 
+function audioExt(mime: string, name: string): string {
+  const fromName = (String(name || "").split(".").pop() || "").toLowerCase();
+  if (/^(webm|m4a|mp4|ogg|opus|wav|mp3|aac|flac)$/.test(fromName)) return fromName;
+  if (fromName === "oga") return "ogg";
+  if (mime.includes("webm")) return "webm";
+  if (mime.includes("mp4") || mime.includes("m4a") || mime.includes("aac")) return "m4a";
+  if (mime.includes("ogg") || mime.includes("opus")) return "ogg";
+  if (mime.includes("wav")) return "wav";
+  if (mime.includes("mpeg") || mime.includes("mp3")) return "mp3";
+  return "webm";
+}
+
+function ffmpegConvert(input: string, out: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", input, ...args, out], { timeout: 90_000 }, (err) => resolve(!err));
+  });
+}
+
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
 const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219g";
+  const v = process.env.APP_VERSION || "20261219h";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -186,29 +208,41 @@ export default defineChannel({
       return Response.json(job);
     }),
 
-    // ---------- 语音输入：DeepSeek ASR ----------
+    // ---------- 语音输入：压缩录音上传 → 服务器 ffmpeg 转码（16k 单声道 Ogg Opus）→ DeepSeek ASR ----------
     POST("/eve/v1/web/asr", async (request) => {
       const key = process.env.DEEPSEEK_API_KEY;
       if (!key) return Response.json({ error: "语音识别暂时用不了，请稍后再试" }, { status: 500 });
+      let dir = "";
       try {
         const form = await request.formData();
         const file = form.get("file");
         if (!file || typeof file === "string") return Response.json({ error: "没有收到录音，请再说一次" }, { status: 400 });
+        if (file.size > 30 * 1024 * 1024) return Response.json({ error: "录音太长了，请分段说" }, { status: 413 });
+        const mime = String(file.type || "").toLowerCase();
+        dir = await mkdtemp(join(tmpdir(), "shudan-asr-"));
+        const input = join(dir, "in." + audioExt(mime, (file as File).name || "voice.webm"));
+        await writeFile(input, Buffer.from(await file.arrayBuffer()));
+        let outName = "voice.ogg", outType = "audio/ogg";
+        let ok = await ffmpegConvert(input, join(dir, outName), ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-application", "voip", "-f", "ogg"]);
+        if (!ok) {
+          outName = "voice.wav"; outType = "audio/wav";
+          ok = await ffmpegConvert(input, join(dir, outName), ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav"]);
+        }
+        if (!ok) return Response.json({ error: "这段录音没听出来，请再说一次" }, { status: 422 });
+        const audio = await readFile(join(dir, outName));
         const up = new FormData();
-        up.append("file", file, "voice.wav");
+        up.append("file", new Blob([new Uint8Array(audio)], { type: outType }), outName);
         const base = (process.env.DEEPSEEK_API_BASE || "https://api.deepseek.com").replace(/\/+$/, "");
-        const r = await fetch(`${base}/v1/tools/asr`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${key}` },
-          body: up,
-          signal: AbortSignal.timeout(110_000),
-        });
+        const r = await fetch(`${base}/v1/tools/asr`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: up, signal: AbortSignal.timeout(110_000) });
         const text = await r.text();
         if (!r.ok) return Response.json({ error: "语音识别服务暂时不可用，请稍后再试" }, { status: 502 });
         const data = JSON.parse(text) as { text?: string; duration_ms?: number };
         return Response.json({ text: data.text || "", duration_ms: data.duration_ms || 0 });
       } catch (e) {
+        console.error("[asr]", e instanceof Error ? e.message : String(e));
         return Response.json({ error: "语音识别暂时用不了，请稍后再试" }, { status: 500 });
+      } finally {
+        if (dir) { try { await rm(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
       }
     }),
   ],

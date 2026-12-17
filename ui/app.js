@@ -844,65 +844,58 @@
     persistChat(); renderChat(); toast('已开始新对话');
   });
 
-  /* ================= 语音输入（DeepSeek ASR） ================= */
-  var rec = null, chunks = [], recording = false, mediaStream = null, audioCtx = null;
-  var micBtn = $('#mic');
-  function wavFromPcm(samples, rate) {
-    var buf = new ArrayBuffer(44 + samples.length * 2), dv = new DataView(buf);
-    function wr(o, s) { for (var i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
-    wr(0, 'RIFF'); dv.setUint32(4, 36 + samples.length * 2, true); wr(8, 'WAVE'); wr(12, 'fmt '); dv.setUint32(16, 16, true);
-    dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
-    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); wr(36, 'data'); dv.setUint32(40, samples.length * 2, true);
-    for (var i = 0; i < samples.length; i++) { var s = Math.max(-1, Math.min(1, samples[i])); dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
-    return new Blob([buf], { type: 'audio/wav' });
-  }
-  async function blobToWav16k(blob) {
-    var ab = await blob.arrayBuffer();
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    var decoded = await audioCtx.decodeAudioData(ab.slice(0));
-    var off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
-    var src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start(0);
-    var out = await off.startRendering();
-    return wavFromPcm(out.getChannelData(0), 16000);
+  /* ================= 语音输入：压缩录音直传 → 服务器转码 → DeepSeek ASR → 自动发送 ================= */
+  var rec = null, chunks = [], recording = false, mediaStream = null, recTimer = null, recStart = 0, micBusy = false;
+  var micBtn = $('#mic'), micPh = '', micHTML = micBtn ? micBtn.innerHTML : '';
+  function setMicBusy(b) { micBusy = b; micBtn.disabled = b; micBtn.classList.toggle('busy', b); }
+  function stopStream() { if (mediaStream) { try { mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { } mediaStream = null; } }
+  function fmtSec(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+  function tickRec() {
+    var sec = Math.floor((Date.now() - recStart) / 1000);
+    ta.placeholder = '正在录音 ' + fmtSec(sec) + ' · 点 ■ 结束';
+    if (sec >= 110) { try { rec.stop(); } catch (e) { } }
   }
   async function toggleMic() {
+    if (micBusy) return;
     if (recording) { try { rec.stop(); } catch (e) { } return; }
     if (!window.isSecureContext) {
       var httpsUrl = 'https://43.156.152.70.sslip.io/books/agent/';
-      if (confirm('语音输入需要 HTTPS 才能用麦克风（当前是 http 不安全地址）。\n\n用安全地址重新打开？\n' + httpsUrl)) {
-        location.href = httpsUrl;
-      }
+      if (confirm('语音输入需要 HTTPS 才能用麦克风（当前是不安全地址）。\n\n用安全地址重新打开？\n' + httpsUrl)) location.href = httpsUrl;
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      toast('这个浏览器不支持录音，请用 Safari 或 Chrome 最新版打开');
-      return;
+      toast('这个浏览器不支持录音，请用 Safari 或 Chrome 最新版打开'); return;
     }
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       var preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'], mime = '';
-      for (var i = 0; i < preferred.length; i++) { if (window.MediaRecorder && MediaRecorder.isTypeSupported(preferred[i])) { mime = preferred[i]; break; } }
-      rec = new MediaRecorder(mediaStream, mime ? { mimeType: mime } : undefined); chunks = [];
+      for (var i = 0; i < preferred.length; i++) { if (MediaRecorder.isTypeSupported(preferred[i])) { mime = preferred[i]; break; } }
+      rec = new MediaRecorder(mediaStream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+      chunks = [];
       rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
       rec.onstop = async function () {
-        recording = false; micBtn.classList.remove('rec');
-        if (mediaStream) { mediaStream.getTracks().forEach(function (t) { t.stop(); }); mediaStream = null; }
+        recording = false; if (recTimer) { clearInterval(recTimer); recTimer = null; }
+        micBtn.classList.remove('rec'); micBtn.innerHTML = micHTML; stopStream();
+        ta.placeholder = micPh || '问点什么…';
         if (!chunks.length) { toast('没录到声音'); return; }
-        micBtn.disabled = true;
+        var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 800) { toast('太短了，再说一次'); return; }
+        var ext = blob.type.indexOf('mp4') >= 0 ? 'm4a' : (blob.type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
+        setMicBusy(true); ta.placeholder = '正在识别语音…';
         try {
-          var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-          if (blob.size < 2000) { toast('太短了，再说一次'); return; }
-          var wav = await blobToWav16k(blob);
-          var fd = new FormData(); fd.append('file', wav, 'voice.wav');
+          var fd = new FormData(); fd.append('file', blob, 'voice.' + ext);
           var r = await fetch('eve/v1/web/asr', { method: 'POST', body: fd });
           var j = await r.json();
-          if (j.error || !j.text) { toast(j.error || '没听清，再说一次'); return; }
-          ta.value = j.text; ta.focus(); autosize(); toast('语音已转成文字');
+          if (!r.ok || j.error || !j.text) { toast(j.error || '没听清，再说一次'); return; }
+          ta.value = j.text; autosize(); updateSendBtn();
+          sendMessage(j.text);
         } catch (e) { toast('语音识别没成功，请再试一次'); }
-        finally { micBtn.disabled = false; }
+        finally { setMicBusy(false); ta.placeholder = micPh || '问点什么…'; }
       };
-      rec.start(); recording = true; micBtn.classList.add('rec');
-    } catch (e) { toast('无法使用麦克风：' + ((e && e.message) || e)); }
+      rec.start(); recording = true; recStart = Date.now(); micPh = ta.placeholder;
+      micBtn.classList.add('rec'); micBtn.textContent = '■';
+      recTimer = setInterval(tickRec, 500);
+    } catch (e) { stopStream(); recording = false; toast('无法使用麦克风，请在浏览器里允许麦克风权限'); }
   }
   micBtn.addEventListener('click', toggleMic);
 
