@@ -191,3 +191,5 @@ svg{display:block}
 @media(prefers-color-scheme:dark){.toast{background:rgba(240,240,245,.94);color:#1c1c1e}}
 .round-btn.stop{background:var(--label);color:var(--bg)}
 .round-btn.stop:active{transform:scale(.94)}
+
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}

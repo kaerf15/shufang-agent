@@ -57,7 +57,7 @@
       var ask = '介绍一下《' + b.title + '》这本书的主要剧情、人物和看点，结局怎么样？';
       h += '<div class="book">' +
         '<div class="cover-wrap">' +
-        '<a class="cover" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '" href="../' + encodeURIComponent(b.slug) + '/index.html" aria-label="阅读' + esc(b.title) + '"><span>' + esc(b.title) + '</span></a>' +
+        '<a class="cover" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '" href="../' + encodeURIComponent(b.slug) + '/index.html" aria-label="阅读' + esc(b.title) + '">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="" loading="lazy">' : '<span>' + esc(b.title) + '</span>') + '</a>' +
         '<button class="askbtn" data-ask="' + esc(ask) + '" aria-label="问AI"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg></button>' +
         '</div>' +
         '<h3>' + esc(b.title) + '</h3>' +

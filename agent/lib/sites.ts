@@ -187,3 +187,29 @@ export function searchSites(query?: string): Site[] {
     return terms.some((t) => hay.includes(t));
   });
 }
+
+
+/** 按 id 或 url 查找并更新书源；找不到返回 null */
+export function updateSite(key: string, patch: { name?: string; url?: string; type?: string; note?: string; tags?: unknown }): Site | null {
+  const sites = loadSites();
+  const k = (key || "").trim();
+  const site = sites.find((s) => s.id === k || s.url === k || s.url === normalizeUrl(k));
+  if (!site) return null;
+  if (patch.name !== undefined) site.name = String(patch.name).trim().slice(0, 60) || site.name;
+  if (patch.url !== undefined && String(patch.url).trim()) site.url = normalizeUrl(String(patch.url));
+  if (patch.type !== undefined) site.type = String(patch.type).trim().slice(0, 40);
+  if (patch.note !== undefined) site.note = String(patch.note).trim().slice(0, 600);
+  if (patch.tags !== undefined) site.tags = cleanTags(patch.tags);
+  saveSites(sites);
+  return site;
+}
+
+/** 按 id 或 url 删除书源 */
+export function removeSiteByKey(key: string): boolean {
+  const sites = loadSites();
+  const k = (key || "").trim();
+  const next = sites.filter((s) => s.id !== k && s.url !== k && s.url !== normalizeUrl(k));
+  if (next.length === sites.length) return false;
+  saveSites(next);
+  return true;
+}

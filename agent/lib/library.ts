@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
-export type Chapter = { f?: string; t: string; p: string[] };
+export type Chapter = { f?: string; t: string; p: string[]; img?: string };
 export type Book = {
   slug: string;
   title: string;
@@ -54,6 +54,11 @@ export function getCatalog(): CatalogEntry[] {
   return catalogCache;
 }
 
+export function resetLibraryCache() {
+  booksCache = null;
+  catalogCache = null;
+}
+
 export function bookStats(b: Book) {
   const chars = b.chapters.reduce((n, c) => n + (c.p || []).join("").length, 0);
   return {
@@ -64,6 +69,7 @@ export function bookStats(b: Book) {
     wan: Math.round(chars / 1000) / 10,
     status: b.chips?.[2] || "",
     desc: (b.desc || "").slice(0, 140),
+    cover: (b as { cover?: string }).cover || "",
   };
 }
 
