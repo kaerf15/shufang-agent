@@ -834,7 +834,15 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       });
       tts.audio.addEventListener('playing', function () { tts.playing = true; tts.loading = false; ttsRenderBar(); });
       tts.audio.addEventListener('pause', function () { if (tts.active && tts.playing) { tts.playing = false; ttsRenderBar(); } });
-      tts.audio.addEventListener('error', function () { if (!tts.active) return; tts.loading = false; tts.playing = false; ttsRenderBar(); toast('语音加载失败，点 ▶ 重试'); });
+      tts.audio.addEventListener('error', function () {
+        if (!tts.active) return;
+        if (tts.mode === 'cast' && !tts.castFallbackDone) {
+          tts.castFallbackDone = true; var idx = tts.index;
+          toast('这一章的多角色语音暂时用不了，已换成单音色朗读');
+          stopTTS(); startTTS(idx, true); return;
+        }
+        tts.loading = false; tts.playing = false; ttsRenderBar(); toast('语音加载失败，点 ▶ 重试');
+      });
     }
     try { tts.audio.pause(); } catch (e) { }
     tts.audio.src = ttsSegUrl(); tts.audio.playbackRate = tts.rate;
@@ -850,22 +858,23 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var pr = tts.audio.play();
     if (pr && pr.catch) pr.catch(function () { tts.loading = false; tts.playing = false; ttsRenderBar(); });
   }
-  async function startTTS(idx) {
+  function castPlayable(cast) { return !!(cast && cast.segments && cast.segments.length && cast.segments.every(function (x) { return x && typeof x.text === 'string' && x.text.trim().length > 0; })); }
+  async function startTTS(idx, forceSingle) {
     if (!reader.book) return;
     var i = (typeof idx === 'number' && idx >= 0) ? idx : (reader.index >= 0 ? reader.index : 0);
     var toc = reader.book.toc && reader.book.toc[i]; if (!toc) return;
     stopTTS();
     tts.index = i; tts.bookSlug = reader.book.slug; tts.ch = fmtCh(toc.f); tts.title = toc.t || ('第 ' + (i + 1) + ' 节');
-    tts.mode = 'single'; tts.cast = null;
+    tts.mode = 'single'; tts.cast = null; tts.castFallbackDone = false;
     tts.active = true; ensureVoices(); tts.chunks = 1; tts.idx = 0; tts.loading = true; ttsRenderBar();
     try {
-      if (tts.preferCast) {
+      if (tts.preferCast && !forceSingle) {
         try {
           var cr = await fetch(TTS_API + '/cast?book=' + encodeURIComponent(tts.bookSlug) + '&ch=' + encodeURIComponent(tts.ch));
           if (!tts.active) return;
           if (cr.ok) {
             var cast = await cr.json();
-            if (cast && cast.segments && cast.segments.length) {
+            if (castPlayable(cast)) {
               tts.mode = 'cast'; tts.cast = cast; tts.chunks = cast.segments.length; tts.loading = true; ttsRenderBar(); ttsPlaySeg(); return;
             }
           }
