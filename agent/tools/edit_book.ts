@@ -4,7 +4,7 @@ import { editBook } from "../lib/manage";
 
 export default defineTool({
   description:
-    "Edit a book in 书架: metadata (title, author, desc, chips, g1/g2 theme colors, cover) and/or one chapter (by 0-based index or f like 0005.html): change chapter title, replace its paragraphs (replaceText, newline separated) or append paragraphs (appendText). Saves the JSON in the library and rebuilds the static site. Use read_chapter first to inspect original text before changing it.",
+    "Edit a book in 书架: metadata (title, author, desc, chips, g1/g2 theme colors, cover) and/or one chapter (by 0-based index or f like 0005.html): change chapter title, replace its paragraphs (replaceText, newline separated) or append paragraphs (appendText). Saves the JSON in the library, rebuilds the TTS reading data, and the App shows the change immediately. Use read_chapter first to inspect original text before changing it.",
   inputSchema: z.object({
     slug: z.string().min(1),
     title: z.string().optional(),
@@ -21,8 +21,10 @@ export default defineTool({
         title: z.string().optional(),
         replaceText: z.string().optional().describe("Replace the whole chapter body with these paragraphs (separate by newline)"),
         appendText: z.string().optional().describe("Append these paragraphs to the end of the chapter (separate by newline)"),
+        img: z.string().optional().describe("Illustration file name under assets/<slug>/ (set) or empty string to remove"),
       })
       .optional(),
+    moveChapter: z.object({ from: z.number().int().min(0), to: z.number().int().min(0) }).optional().describe("Move chapter at 0-based index from to index to (reorder chapters)"),
   }),
   execute(input) {
     const { slug, ...patch } = input;

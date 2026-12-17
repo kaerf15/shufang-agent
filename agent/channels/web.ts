@@ -7,7 +7,8 @@ import { bookStats, getBooks } from "../lib/library";
 import { addSite, removeSite, searchSites, updateSite } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
-import { listOff, shelfOff, shelfOn } from "../lib/manage";
+import { editBook, listOff, shelfOff, shelfOn } from "../lib/manage";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 
 
 const MANIFEST = {
@@ -31,11 +32,11 @@ const MANIFEST = {
 };
 
 const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
-const CACHE = 'shudan-shell-v1-20261219j';
+const CACHE = 'shudan-shell-v1-20261219k';
 const SHELL = [
   '/books/agent/',
-  '/books/agent/eve/v1/web/app.css?v=20261219j',
-  '/books/agent/eve/v1/web/app.js?v=20261219j',
+  '/books/agent/eve/v1/web/app.css?v=20261219k',
+  '/books/agent/eve/v1/web/app.js?v=20261219k',
   '/books/agent/eve/v1/web/manifest.webmanifest',
   '/books/assets/icons/icon-192.png',
   '/books/assets/icons/icon-512.png',
@@ -95,7 +96,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219j";
+  const v = process.env.APP_VERSION || "20261219k";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -138,6 +139,8 @@ export default defineChannel({
       if (!b) return Response.json({ error: "book not found" }, { status: 404 });
       return Response.json({
         ...bookStats(b),
+        desc: b.desc || "",
+        chips: b.chips || [],
         g1: (b as { g1?: string }).g1 || "#8e8e93",
         g2: (b as { g2?: string }).g2 || "#3a3a3c",
         toc: b.chapters.map((c, i) => ({ i, t: c.t, f: c.f || "" })),
@@ -161,6 +164,57 @@ export default defineChannel({
         paragraphs: c.p || [],
         imageUrl: c.img ? `/books/assets/${encodeURIComponent(slug)}/${encodeURIComponent(c.img)}` : "",
       });
+    }),
+
+    // ---------- 编辑书籍（App 内：书名/作者/标签/简介、章节标题/正文、章节排序、封面/插图） ----------
+    POST("/eve/v1/web/book/edit", async (request) => {
+      try {
+        const body = await readJson<{ slug?: string } & Record<string, unknown>>(request);
+        if (!body.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
+        const { slug, ...patch } = body;
+        const res = editBook(String(slug), patch as Parameters<typeof editBook>[1]);
+        return Response.json(res, { status: res.ok ? 200 : 400 });
+      } catch (e) {
+        return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 400 });
+      }
+    }),
+    POST("/eve/v1/web/book/art", async (request) => {
+      const assets = process.env.ASSETS_DIR || "/srv/shudan-assets";
+      try {
+        const form = await request.formData();
+        const slug = String(form.get("slug") || ""), kind = String(form.get("kind") || "cover"), file = form.get("file");
+        const idxRaw = String(form.get("index") ?? "");
+        const book = getBooks().find((b) => b.slug === slug);
+        if (!book) return Response.json({ error: "没有找到这本书" }, { status: 404 });
+        if (!file || typeof file === "string") return Response.json({ error: "没有选到图片" }, { status: 400 });
+        const mime = String(file.type || "").toLowerCase();
+        const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : (mime.includes("jpeg") || mime.includes("jpg")) ? "jpg" : "";
+        if (!ext) return Response.json({ error: "只支持 JPG / PNG / WebP 图片" }, { status: 400 });
+        if (file.size > 8 * 1024 * 1024) return Response.json({ error: "图片太大了（最多 8MB）" }, { status: 413 });
+        const buf = Buffer.from(await file.arrayBuffer());
+        if (kind === "cover") {
+          const dir = join(assets, "covers"); mkdirSync(dir, { recursive: true });
+          const filename = slug + "." + ext;
+          for (const f of readdirSync(dir)) if (f.startsWith(slug + ".") && f !== filename) { try { rmSync(join(dir, f), { force: true }); } catch { /* ignore */ } }
+          await writeFile(join(dir, filename), buf);
+          const url = "/books/assets/covers/" + filename;
+          const res = editBook(slug, { cover: url });
+          return Response.json({ ok: res.ok, cover: url, rebuilt: (res as { rebuilt?: boolean }).rebuilt });
+        }
+        if (kind === "illustration") {
+          const index = parseInt(idxRaw, 10);
+          if (!Number.isInteger(index) || index < 0 || index >= book.chapters.length) return Response.json({ error: "章节不存在" }, { status: 400 });
+          const dir = join(assets, slug); mkdirSync(dir, { recursive: true });
+          const stem = String(book.chapters[index].f || "").replace(/\.html?$/i, "") || String(index).padStart(4, "0");
+          const filename = stem + "-img-" + Date.now().toString(36) + "." + ext;
+          await writeFile(join(dir, filename), buf);
+          const res = editBook(slug, { chapter: { index, img: filename } });
+          return Response.json({ ok: res.ok, image: "/books/assets/" + slug + "/" + filename, rebuilt: (res as { rebuilt?: boolean }).rebuilt });
+        }
+        return Response.json({ error: "未知的图片类型" }, { status: 400 });
+      } catch (e) {
+        return Response.json({ error: "图片保存失败，请再试一次" }, { status: 500 });
+      }
     }),
 
     // ---------- 书架上下架（用户在 App 里直接操作；权限在服务端 root 进程内） ----------

@@ -80,8 +80,8 @@ export function listOff() {
   return rows;
 }
 
-export type ChapterPatch = { index?: number; f?: string; title?: string; replaceText?: string; appendText?: string };
-export type BookPatch = { title?: string; author?: string; desc?: string; chips?: string[]; g1?: string; g2?: string; cover?: string; chapter?: ChapterPatch };
+export type ChapterPatch = { index?: number; f?: string; title?: string; replaceText?: string; appendText?: string; img?: string };
+export type BookPatch = { title?: string; author?: string; desc?: string; chips?: string[]; g1?: string; g2?: string; cover?: string; chapter?: ChapterPatch; moveChapter?: { from: number; to: number } };
 
 function splitParagraphs(text: string): string[] {
   return text
@@ -113,6 +113,17 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     if (c.title !== undefined && c.title.trim()) { ch.t = c.title.trim(); changed.push(`chapter[${idx}].title`); }
     if (c.replaceText !== undefined) { ch.p = splitParagraphs(c.replaceText); changed.push(`chapter[${idx}].paragraphs`); }
     if (c.appendText !== undefined) { ch.p = ch.p.concat(splitParagraphs(c.appendText)); changed.push(`chapter[${idx}].append`); }
+    if (c.img !== undefined) { if (c.img) ch.img = c.img; else delete ch.img; changed.push(`chapter[${idx}].img`); }
+  }
+  if (patch.moveChapter) {
+    const mv = patch.moveChapter;
+    const n = b.chapters.length;
+    if (!Number.isInteger(mv.from) || !Number.isInteger(mv.to) || mv.from < 0 || mv.from >= n || mv.to < 0 || mv.to >= n) return { ok: false, error: `moveChapter out of range (0-${n - 1})` };
+    if (mv.from !== mv.to) {
+      const moved = b.chapters.splice(mv.from, 1)[0];
+      b.chapters.splice(mv.to, 0, moved);
+      changed.push(`chapters.move(${mv.from}->${mv.to})`);
+    }
   }
   writeFileSync(file, JSON.stringify(b), "utf8");
   resetLibraryCache();

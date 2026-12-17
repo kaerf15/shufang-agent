@@ -156,7 +156,7 @@
     var h = '<section class="detail-hero">' + coverHtml(b, 'detail-cover') +
       '<div class="detail-info"><h1>' + esc(b.title) + '</h1><p class="detail-author">' + esc(b.author) + '</p>' +
       '<div class="detail-chips"><span>' + b.chapters + ' 节</span><span>' + b.wan + ' 万字</span>' + (b.status ? '<span>' + esc(b.status) + '</span>' : '') + '</div></div></section>' +
-      '<div class="detail-actions"><button class="bigbtn" id="btnContinue">' + (p ? '继续阅读 · 第 ' + (cur + 1) + ' 节' : '开始阅读') + '</button></div>' +
+      '<div class="detail-actions"><button class="bigbtn" id="btnContinue">' + (p ? '继续阅读 · 第 ' + (cur + 1) + ' 节' : '开始阅读') + '</button><button class="bigbtn ghost" id="btnEditBook">编辑</button></div>' +
       (b.desc ? '<p class="detail-desc">' + esc(b.desc) + '</p>' : '') +
       '<div class="detail-danger"><button id="btnShelfOff">下架这本书</button></div>' +
       '<div class="section-head"><span>目录 · 共 ' + b.chapters + ' 节</span><span class="hint">' + (p ? '上次读到第 ' + (cur + 1) + ' 节' : '还没开始读') + '</span></div>' +
@@ -164,6 +164,7 @@
     pageBody.innerHTML = h; renderToc(tocLimit);
     $('#btnContinue').onclick = function () { openReader(cur, p && p.i === cur ? p.frac : 0); };
     var bo = $('#btnShelfOff'); if (bo) bo.onclick = function () { if (confirm('下架《' + b.title + '》？\n会从书架隐藏，可随时在书架底部「已下架」里恢复。')) shelfAction('off', b.slug); };
+    var be = $('#btnEditBook'); if (be) be.onclick = function () { openBookEdit('info'); };
     $('#tocMore').onclick = function () { tocLimit += 300; renderToc(tocLimit); };
     pageView.scrollTop = 0;
   }
@@ -342,6 +343,115 @@
   $('#aiSend').addEventListener('click', aiSend);
   $('#aiClose').addEventListener('click', closeAiSheet);
   $('#aiBackdrop').addEventListener('click', closeAiSheet);
+
+  /* ---------- 编辑书籍：书名/作者/标签/简介、封面、章节标题/正文/插图、章节排序 ---------- */
+  var beMode = 'info', beLimit = 150, ceIndex = -1;
+  function openBookEdit(mode) {
+    if (!reader.book) return;
+    beMode = mode || 'info'; beLimit = 150;
+    $('#beTitle').textContent = '编辑《' + reader.book.title + '》';
+    $('#bookEditSheet').classList.add('on'); $('#beBackdrop').classList.add('on'); renderBookEdit();
+  }
+  function closeBookEdit() { $('#bookEditSheet').classList.remove('on'); $('#beBackdrop').classList.remove('on'); }
+  async function reloadBookToc() {
+    var r = await fetch('eve/v1/web/book?slug=' + encodeURIComponent(reader.book.slug)); var b = await r.json();
+    if (!b.error) reader.book = b;
+  }
+  function afterBookEdit(msg) { var slug = reader.book.slug; closeChapterEdit(); closeBookEdit(); toast(msg); openBook(slug); }
+  function renderBookEdit() {
+    var b = reader.book; if (!b) return; var host = $('#beBody'); var h = '';
+    var saveBtn = $('#beSave'); if (saveBtn) saveBtn.hidden = beMode !== 'info';
+    if (beMode === 'info') {
+      var chips = (b.chips && b.chips.length) ? b.chips.join(', ') : ((b.status || '') ? b.status : '');
+      h += '<div class="group"><label class="field"><span>书名</span><input id="beName" value="' + esc(b.title) + '"></label>' +
+        '<label class="field"><span>作者</span><input id="beAuthor" value="' + esc(b.author) + '"></label>' +
+        '<label class="field"><span>标签</span><input id="beChips" value="' + esc(chips) + '" placeholder="逗号分隔，如：147 节, 30.8 万字, 已完结"></label></div>' +
+        '<div class="group"><label class="field col"><span>简介</span><textarea id="beDesc" rows="3">' + esc(b.desc || '') + '</textarea></label></div>' +
+        '<div class="section-head"><span>封面</span><span class="hint">JPG / PNG / WebP，最多 8MB</span></div>' +
+        '<div class="be-cover">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="">' : '<div class="detail-cover">' + esc(b.title) + '</div>') +
+        '<div class="be-cover-btns"><label class="lch-cache">从相册选图<input type="file" id="beCoverFile" accept="image/*" style="display:none"></label>' +
+        '<button class="lch-cache" id="beAiCover">让 AI 重画封面</button></div></div>' +
+        '<div class="toc-more"><button class="linkbtn" id="beToChapters">编辑章节（标题 / 正文 / 插图 / 排序）›</button></div>';
+    } else {
+      var n = b.toc.length, end = Math.min(n, beLimit), rows = '';
+      for (var i = 0; i < end; i++) {
+        rows += '<div class="lch-row"><div class="lch-main" data-ce="' + i + '"><div class="lch-title">' + (i + 1) + '. ' + esc(b.toc[i].t) + '</div><div class="lch-sub">点这里改标题 / 正文 / 插图</div></div>' +
+          '<button class="lch-cache" data-mv="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button class="lch-cache" data-mv="down" data-i="' + i + '"' + (i === n - 1 ? ' disabled' : '') + '>↓</button></div>';
+      }
+      h += '<div class="section-head"><span>章节 · 共 ' + n + ' 节</span><span class="hint">↑↓ 调整顺序</span></div><div class="group">' + rows + '</div>';
+      if (n > end) h += '<div class="toc-more"><button class="linkbtn" id="beMore">显示更多章节（还有 ' + (n - end) + ' 节）</button></div>';
+      h += '<div class="toc-more"><button class="linkbtn" id="beToInfo">‹ 返回书籍信息</button></div>';
+    }
+    host.innerHTML = h;
+    if (beMode === 'info') {
+      var cf = $('#beCoverFile'); if (cf) cf.onchange = uploadCover;
+      var ai = $('#beAiCover'); if (ai) ai.onclick = function () {
+        var t = reader.book.title; closeBookEdit(); closePage(); showTab('assistant', true);
+        setTimeout(function () { var ta = $('#ta'); if (ta) { ta.value = '给《' + t + '》用多米重新画一张封面，风格是：'; ta.focus(); autosize(); updateSendBtn(); } }, 250);
+      };
+      var to = $('#beToChapters'); if (to) to.onclick = function () { beMode = 'chapters'; renderBookEdit(); };
+    } else {
+      $$('#beBody [data-ce]').forEach(function (el) { el.onclick = function () { openChapterEdit(parseInt(el.getAttribute('data-ce'), 10)); }; });
+      $$('#beBody [data-mv]').forEach(function (btn) { btn.onclick = function () { moveChapter(parseInt(btn.getAttribute('data-i'), 10), btn.getAttribute('data-mv') === 'up' ? -1 : 1); }; });
+      var more = $('#beMore'); if (more) more.onclick = function () { beLimit += 150; renderBookEdit(); };
+      var back = $('#beToInfo'); if (back) back.onclick = function () { beMode = 'info'; renderBookEdit(); };
+    }
+  }
+  async function saveBookInfo() {
+    var b = reader.book; if (!b) return;
+    var chips = ($('#beChips').value || '').split(/[,，]/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length; });
+    var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, title: $('#beName').value.trim(), author: $('#beAuthor').value.trim(), desc: $('#beDesc').value, chips: chips });
+    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '保存没成功，请再试一次'); return; }
+    afterBookEdit('已保存');
+  }
+  async function uploadCover(e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var fd = new FormData(); fd.append('slug', reader.book.slug); fd.append('kind', 'cover'); fd.append('file', f);
+    try {
+      var r = await fetch('eve/v1/web/book/art', { method: 'POST', body: fd }); var d = await r.json();
+      if (!r.ok || d.error) { toast(d.error || '封面保存失败'); return; }
+      afterBookEdit('封面已更新');
+    } catch (err) { toast('封面保存失败'); }
+  }
+  async function moveChapter(i, dir) {
+    var b = reader.book; if (!b) return; var j = i + dir; if (j < 0 || j >= b.toc.length) return;
+    var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, moveChapter: { from: i, to: j } });
+    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '调整没成功'); return; }
+    await reloadBookToc(); beMode = 'chapters'; renderBookEdit(); toast('顺序已调整');
+  }
+  function openChapterEdit(i) {
+    ceIndex = i; $('#ceTitle').value = reader.book.toc[i].t || ''; $('#ceText').value = ''; $('#ceText').placeholder = '正在加载正文…'; $('#ceImgInfo').textContent = '';
+    $('#ceBackdrop').classList.add('on'); $('#chapterEditSheet').classList.add('on');
+    fetch('eve/v1/web/chapter?slug=' + encodeURIComponent(reader.book.slug) + '&i=' + i).then(function (r) { return r.json(); }).then(function (ch) {
+      if (ceIndex !== i) return; $('#ceText').value = (ch.paragraphs || []).join('\n'); $('#ceText').placeholder = '每段一行'; $('#ceImgInfo').textContent = ch.imageUrl ? '已有插图（可换）' : '暂无插图';
+      var inp = $('#ceImgFile'); if (inp) inp.value = '';
+    }).catch(function () { $('#ceText').placeholder = '正文加载失败，关掉重试'; });
+  }
+  function closeChapterEdit() { $('#chapterEditSheet').classList.remove('on'); $('#ceBackdrop').classList.remove('on'); }
+  async function saveChapterEdit() {
+    var b = reader.book; if (!b || ceIndex < 0) return;
+    var title = $('#ceTitle').value.trim();
+    var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, chapter: { index: ceIndex, title: title, replaceText: $('#ceText').value } });
+    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '保存没成功，请再试一次'); return; }
+    await reloadBookToc(); closeChapterEdit(); beMode = 'chapters'; renderBookEdit(); toast('章节已保存');
+  }
+  async function uploadChapterImg(e) {
+    var f = e.target.files && e.target.files[0]; if (!f || ceIndex < 0) return;
+    var fd = new FormData(); fd.append('slug', reader.book.slug); fd.append('kind', 'illustration'); fd.append('index', String(ceIndex)); fd.append('file', f);
+    try {
+      var r = await fetch('eve/v1/web/book/art', { method: 'POST', body: fd }); var d = await r.json();
+      if (!r.ok || d.error) { toast(d.error || '插图保存失败'); return; }
+      await reloadBookToc(); var info = $('#ceImgInfo'); if (info) info.textContent = '插图已更新'; toast('插图已更新');
+    } catch (err) { toast('插图保存失败'); }
+  }
+  $('#beClose').addEventListener('click', closeBookEdit);
+  $('#beBackdrop').addEventListener('click', closeBookEdit);
+  $('#beSave').addEventListener('click', saveBookInfo);
+  $('#ceClose').addEventListener('click', function () { closeChapterEdit(); renderBookEdit(); });
+  $('#ceBackdrop').addEventListener('click', function () { closeChapterEdit(); renderBookEdit(); });
+  $('#ceSave').addEventListener('click', saveChapterEdit);
+  $('#ceImgFile').addEventListener('change', uploadChapterImg);
 
   /* ---------- 听书（沿用 books-tts 后端：/books/api） ---------- */
   var TTS_API = '/books/api';

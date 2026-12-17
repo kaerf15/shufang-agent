@@ -169,6 +169,27 @@
 </div>
 
 <button class="ai-pill" id="aiPill" hidden aria-live="polite"></button>
+<!-- 编辑书籍 -->
+<div class="backdrop" id="beBackdrop"></div>
+<div class="sheet" id="bookEditSheet" role="dialog" aria-label="编辑书籍">
+  <div class="grabber"></div>
+  <div class="sheet-head"><button class="nav-btn" id="beClose">关闭</button><strong id="beTitle">编辑书籍</strong><button class="nav-btn bold" id="beSave">保存</button></div>
+  <div class="sheet-body" id="beBody" style="padding:0 16px 18px"></div>
+</div>
+<!-- 编辑章节 -->
+<div class="backdrop" id="ceBackdrop"></div>
+<div class="sheet" id="chapterEditSheet" role="dialog" aria-label="编辑章节" style="height:88dvh;display:flex;flex-direction:column;overflow:hidden;transform:translateY(105%)">
+  <div class="grabber"></div>
+  <div class="sheet-head"><button class="nav-btn" id="ceClose">返回</button><strong>编辑章节</strong><button class="nav-btn bold" id="ceSave">保存</button></div>
+  <div class="sheet-body" style="padding:0 16px 18px;flex:1;overflow-y:auto">
+    <div class="group" style="margin:0 0 8px"><label class="field"><span>标题</span><input id="ceTitle" placeholder="章节标题"></label></div>
+    <div class="section-head" style="padding:6px 2px"><span>正文（每段一行）</span></div>
+    <textarea id="ceText" class="ce-text" rows="12" placeholder="正在加载正文…"></textarea>
+    <div class="section-head" style="padding:10px 2px 4px"><span>本章插图</span><span class="hint" id="ceImgInfo"></span></div>
+    <label class="lch-cache" style="display:inline-block">选一张图作插图<input type="file" id="ceImgFile" accept="image/*" style="display:none"></label>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="eve/v1/web/app.js"></script>
 </body>
