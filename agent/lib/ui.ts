@@ -662,6 +662,9 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   $('#send').addEventListener('click', function () { sendMessage(ta.value); });
   $('#btnNewChat').addEventListener('click', function () {
     if (chat.busy) return;
+    if (chat.sid) {
+      try { fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/end', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () { }); } catch (e) { }
+    }
     chat = { sid: null, msgs: [], base: 0, busy: false, pendingStatus: '' };
     persistChat(); renderChat(); toast('已开始新对话');
   });
