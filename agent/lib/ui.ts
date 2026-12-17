@@ -160,6 +160,7 @@ export const APP_HTML = String.raw`<!doctype html>
   </div>
 </div>
 
+<button class="ai-pill" id="aiPill" hidden></button>
 <div class="toast" id="toast"></div>
 <script src="eve/v1/web/app.js"></script>
 </body>
@@ -468,6 +469,16 @@ svg{display:block}
 .ai-bar .chev{flex:none;color:var(--label3)}
 .ctx-tag{display:block;font-size:11.5px;line-height:1.4;opacity:.78;margin-bottom:2px;font-weight:500}
 .ailink{text-decoration:underline;text-underline-offset:2px}
+
+/* 后台 AI 状态胶囊 */
+.ai-pill{position:fixed;left:50%;bottom:calc(58px + env(safe-area-inset-bottom));transform:translate(-50%,8px);z-index:35;display:flex;align-items:center;gap:7px;
+  padding:9px 15px;border-radius:999px;border:none;background:rgba(28,28,30,.92);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;
+  box-shadow:0 8px 24px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:pillIn .22s ease-out}
+.ai-pill[hidden]{display:none}
+.ai-pill.done{background:var(--blue)}
+.ai-pill .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .9s linear infinite;display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pillIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -501,7 +512,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     $('#btnEdit').hidden = t !== 'sources';
     $('#btnNewChat').hidden = t !== 'assistant';
     if (push) { try { history.replaceState(null, '', '#' + t); } catch (e) { } }
-    if (t === 'assistant') { requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
+    if (t === 'assistant') { chat.unseen = false; requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
+    if (typeof updateAiPill === 'function') updateAiPill();
     if (t === 'shelf' && !shelf.loaded) loadBooks();
     if (t === 'sources' && !sites.loaded) loadSites();
   }
@@ -763,7 +775,6 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   function aiAutosize() { var t = $('#aiTa'); t.style.height = 'auto'; t.style.height = Math.min(100, t.scrollHeight) + 'px'; }
   function aiSend() {
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
-    if (chat.busy) { toast('AI 还在回答上一个问题，稍等一下'); return; }
     ta.value = ''; aiAutosize();
     var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
     sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
@@ -1169,7 +1180,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (typeof renderAi === 'function') renderAi();
   }
   function scrollChatBottom() { var sc = $('#chatScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function setBusy(b) { chat.busy = b; updateSendBtn(); }
+  function setBusy(b) { chat.busy = b; updateSendBtn(); if (typeof updateAiPill === 'function') updateAiPill(); }
   function updateSendBtn() {
     var b = $('#send'), hasText = !!($('#ta').value || '').trim();
     if (chat.busy && !hasText) {
@@ -1242,6 +1253,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
           }
         }
         chat.base = res.settled.length; chat.pendingStatus = '';
+        if (fresh.length && state.tab !== 'assistant') chat.unseen = true;
         persistChat(); renderChat(); scrollChatBottom();
         var still = firstPending();
         if (!still) { stopPoll(); setBusy(false); }
@@ -1255,7 +1267,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   function firstPending() { for (var i = 0; i < chat.msgs.length; i++) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
   function failAllPending(msg) {
     chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; } });
-    chat.pendingStatus = ''; persistChat(); renderChat(); stopPoll(); setBusy(false);
+    chat.pendingStatus = ''; if (state.tab !== 'assistant') chat.unseen = true;
+    persistChat(); renderChat(); stopPoll(); setBusy(false);
   }
   async function cancelTurn() {
     if (!chat.sid || !chat.busy) return;
@@ -1399,8 +1412,21 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0, (a.innerText || a.textContent || '').trim());
   });
 
+  /* ---------- 后台运行提示：AI 回答中 / 回答好了（在其他标签页或看书时仍可看到） ---------- */
+  function updateAiPill() {
+    var pill = $('#aiPill'); if (!pill) return;
+    var show = state.tab !== 'assistant' && (chat.busy || chat.unseen);
+    pill.hidden = !show;
+    if (!show) return;
+    if (chat.unseen && !chat.busy) { pill.classList.add('done'); pill.innerHTML = '✦ AI 回答好了 · 点看'; }
+    else { pill.classList.remove('done'); pill.innerHTML = '<span class="spin"></span>AI 正在回答 · 点看'; }
+  }
+  var aiPillEl = $('#aiPill');
+  if (aiPillEl) aiPillEl.addEventListener('click', function () { showTab('assistant', true); });
+
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
+  updateAiPill();
   loadBooks(); loadSites();
   if (!localStorage.getItem('shudan.tip.shelf')) { var st = $('#shelfTip'); if (st) st.hidden = false; }
   var stc = $('#shelfTipClose'); if (stc) stc.onclick = function () { try { localStorage.setItem('shudan.tip.shelf', '1'); } catch (e) { } $('#shelfTip').hidden = true; };

@@ -29,7 +29,8 @@
     $('#btnEdit').hidden = t !== 'sources';
     $('#btnNewChat').hidden = t !== 'assistant';
     if (push) { try { history.replaceState(null, '', '#' + t); } catch (e) { } }
-    if (t === 'assistant') { requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
+    if (t === 'assistant') { chat.unseen = false; requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
+    if (typeof updateAiPill === 'function') updateAiPill();
     if (t === 'shelf' && !shelf.loaded) loadBooks();
     if (t === 'sources' && !sites.loaded) loadSites();
   }
@@ -291,7 +292,6 @@
   function aiAutosize() { var t = $('#aiTa'); t.style.height = 'auto'; t.style.height = Math.min(100, t.scrollHeight) + 'px'; }
   function aiSend() {
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
-    if (chat.busy) { toast('AI 还在回答上一个问题，稍等一下'); return; }
     ta.value = ''; aiAutosize();
     var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
     sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
@@ -697,7 +697,7 @@
     if (typeof renderAi === 'function') renderAi();
   }
   function scrollChatBottom() { var sc = $('#chatScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function setBusy(b) { chat.busy = b; updateSendBtn(); }
+  function setBusy(b) { chat.busy = b; updateSendBtn(); if (typeof updateAiPill === 'function') updateAiPill(); }
   function updateSendBtn() {
     var b = $('#send'), hasText = !!($('#ta').value || '').trim();
     if (chat.busy && !hasText) {
@@ -770,6 +770,7 @@
           }
         }
         chat.base = res.settled.length; chat.pendingStatus = '';
+        if (fresh.length && state.tab !== 'assistant') chat.unseen = true;
         persistChat(); renderChat(); scrollChatBottom();
         var still = firstPending();
         if (!still) { stopPoll(); setBusy(false); }
@@ -783,7 +784,8 @@
   function firstPending() { for (var i = 0; i < chat.msgs.length; i++) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
   function failAllPending(msg) {
     chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; } });
-    chat.pendingStatus = ''; persistChat(); renderChat(); stopPoll(); setBusy(false);
+    chat.pendingStatus = ''; if (state.tab !== 'assistant') chat.unseen = true;
+    persistChat(); renderChat(); stopPoll(); setBusy(false);
   }
   async function cancelTurn() {
     if (!chat.sid || !chat.busy) return;
@@ -927,8 +929,21 @@
     if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0, (a.innerText || a.textContent || '').trim());
   });
 
+  /* ---------- 后台运行提示：AI 回答中 / 回答好了（在其他标签页或看书时仍可看到） ---------- */
+  function updateAiPill() {
+    var pill = $('#aiPill'); if (!pill) return;
+    var show = state.tab !== 'assistant' && (chat.busy || chat.unseen);
+    pill.hidden = !show;
+    if (!show) return;
+    if (chat.unseen && !chat.busy) { pill.classList.add('done'); pill.innerHTML = '✦ AI 回答好了 · 点看'; }
+    else { pill.classList.remove('done'); pill.innerHTML = '<span class="spin"></span>AI 正在回答 · 点看'; }
+  }
+  var aiPillEl = $('#aiPill');
+  if (aiPillEl) aiPillEl.addEventListener('click', function () { showTab('assistant', true); });
+
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
+  updateAiPill();
   loadBooks(); loadSites();
   if (!localStorage.getItem('shudan.tip.shelf')) { var st = $('#shelfTip'); if (st) st.hidden = false; }
   var stc = $('#shelfTipClose'); if (stc) stc.onclick = function () { try { localStorage.setItem('shudan.tip.shelf', '1'); } catch (e) { } $('#shelfTip').hidden = true; };
