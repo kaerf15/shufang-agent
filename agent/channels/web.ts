@@ -92,7 +92,7 @@ export default defineChannel({
     GET("/eve/v1/web/app.js", async () => new Response(versioned().js, { headers: { "content-type": "text/javascript; charset=utf-8", ...TEXT_HEADERS } })),
     GET("/eve/v1/web/health", async () => Response.json({ ok: true, app: "shufang-agent-web", ui: "ios-spa" })),
     GET("/eve/v1/web/manifest.webmanifest", async () => new Response(JSON.stringify(MANIFEST), { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store" } })),
-    GET("/eve/v1/web/sw.js", async () => new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } })),
+    GET("/eve/v1/web/sw.js", async () => new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "service-worker-allowed": "/books/agent/" } })),
 
     // ---------- 旧地址跳转到单页对应标签 ----------
     GET("/shelf", async () => new Response(null, { status: 302, headers: { location: "/books/agent/#shelf" } })),
