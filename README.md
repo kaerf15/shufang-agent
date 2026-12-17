@@ -91,6 +91,6 @@ ssh sg-vps 'cd /opt/shufang-agent && git pull && export PATH=/opt/node24/bin:$PA
 ## 已知边界
 
 - 无登录鉴权：知道地址的人都能用（个人自用；如外发需加口令）
-- `/books/agent/*` 是公开页面但 `noindex`；不做搜索引擎/ GEO 运营
+- `/books/agent/*` 页面可被搜索引擎索引（title/description/JSON-LD 已就绪，robots.txt 允许抓取）；仍不做采购类 GEO 运营
 - 多角色朗读只覆盖已有画本的章节；其音频仍按段按需合成（有缓存）
 - 旧静态阅读站、旧构建脚本与画本前端已下线；`/books/<旧地址>` 302 到本 App

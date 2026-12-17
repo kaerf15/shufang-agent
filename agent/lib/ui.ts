@@ -11,7 +11,6 @@ export const APP_HTML = String.raw`<!doctype html>
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书架">
 <meta name="description" content="书架：个人在手机上看书、听书、向 AI 提问的轻应用。">
-<meta name="robots" content="noindex,nofollow">
 <title>书架</title>
 <link rel="manifest" href="eve/v1/web/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/books/assets/icons/apple-touch-icon.png">
