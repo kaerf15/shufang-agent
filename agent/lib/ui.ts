@@ -160,8 +160,8 @@ export const APP_HTML = String.raw`<!doctype html>
   </div>
 </div>
 
-<button class="ai-pill" id="aiPill" hidden></button>
-<div class="toast" id="toast"></div>
+<button class="ai-pill" id="aiPill" hidden aria-live="polite"></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="eve/v1/web/app.js"></script>
 </body>
 </html>
@@ -514,8 +514,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (push) { try { history.replaceState(null, '', '#' + t); } catch (e) { } }
     if (t === 'assistant') { chat.unseen = false; requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
     if (typeof updateAiPill === 'function') updateAiPill();
-    if (t === 'shelf' && !shelf.loaded) loadBooks();
-    if (t === 'sources' && !sites.loaded) loadSites();
+    if (t === 'shelf') loadBooks();
+    if (t === 'sources') loadSites();
   }
   $('#tabbar').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-tab]'); if (!b) return;
@@ -1223,11 +1223,6 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   var pollTimer = null;
   function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
   function startPoll() { stopPoll(); pollTimer = setInterval(poll, 800); poll(); }
-  function failPending(msg) {
-    var p = lastPending();
-    if (p) { p.pending = false; p.content = '⚠ ' + msg; chat.pendingStatus = ''; persistChat(); renderChat(); }
-    stopPoll(); setBusy(false);
-  }
   var polling = false;
   async function poll() {
     if (!chat.busy || !chat.sid || polling) return;
@@ -1255,6 +1250,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
         chat.base = res.settled.length; chat.pendingStatus = '';
         if (fresh.length && state.tab !== 'assistant') chat.unseen = true;
         persistChat(); renderChat(); scrollChatBottom();
+        if (shelf.loaded) loadBooks();
         var still = firstPending();
         if (!still) { stopPoll(); setBusy(false); }
       } else if (firstPending()) {

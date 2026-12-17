@@ -31,8 +31,8 @@
     if (push) { try { history.replaceState(null, '', '#' + t); } catch (e) { } }
     if (t === 'assistant') { chat.unseen = false; requestAnimationFrame(scrollChatBottom); } else { window.scrollTo(0, 0); }
     if (typeof updateAiPill === 'function') updateAiPill();
-    if (t === 'shelf' && !shelf.loaded) loadBooks();
-    if (t === 'sources' && !sites.loaded) loadSites();
+    if (t === 'shelf') loadBooks();
+    if (t === 'sources') loadSites();
   }
   $('#tabbar').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-tab]'); if (!b) return;
@@ -740,11 +740,6 @@
   var pollTimer = null;
   function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
   function startPoll() { stopPoll(); pollTimer = setInterval(poll, 800); poll(); }
-  function failPending(msg) {
-    var p = lastPending();
-    if (p) { p.pending = false; p.content = '⚠ ' + msg; chat.pendingStatus = ''; persistChat(); renderChat(); }
-    stopPoll(); setBusy(false);
-  }
   var polling = false;
   async function poll() {
     if (!chat.busy || !chat.sid || polling) return;
@@ -772,6 +767,7 @@
         chat.base = res.settled.length; chat.pendingStatus = '';
         if (fresh.length && state.tab !== 'assistant') chat.unseen = true;
         persistChat(); renderChat(); scrollChatBottom();
+        if (shelf.loaded) loadBooks();
         var still = firstPending();
         if (!still) { stopPoll(); setBusy(false); }
       } else if (firstPending()) {
