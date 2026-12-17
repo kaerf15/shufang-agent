@@ -693,7 +693,10 @@
   }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-    if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+    if (m.pending) {
+      if (m.liveText) return '<div class="msg in"><div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
+      return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+    }
     return '<div class="msg in"><div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
   function renderChat() {
@@ -719,25 +722,134 @@
   }
   function lastPending() { for (var i = chat.msgs.length - 1; i >= 0; i--) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
 
-  var TOOL_LABELS = { list_books: '翻书单…', search_library: '翻书里找…', read_chapter: '读原文…', search_catalog: '查书目录…', web_search: '联网搜…', list_sites: '查书源库…', add_site: '记书源…' };
-  function parseStream(txt) {
-    var parts = {}, settled = [], lastTool = null;
-    txt.split('\n').forEach(function (line) {
-      if (!line.trim()) return;
-      var o; try { o = JSON.parse(line); } catch (e) { return; }
-      if (!o.facts) return;
-      o.facts.forEach(function (f) {
-        var d = f.data || {};
-        if (f.type === 'content.completed') parts[d.partId] = d;
-        else if (f.type === 'turn.settled') settled.push(d);
-        else if (f.type === 'call.requested') lastTool = (d.capability && d.capability.name) || null;
-      });
-    });
-    return { parts: parts, settled: settled, lastTool: lastTool };
+  var TOOL_LABELS = { list_books: '翻书单…', search_library: '翻书里找…', read_chapter: '读原文…', search_catalog: '查书目录…', web_search: '联网搜…', list_sites: '查书源库…', add_site: '记书源…', manage_book: '整理书架…', edit_book: '改书…', manage_site: '改书源…', generate_image: '画图…' };
+
+  /* ================= 真正的流式输出：eve NDJSON follow 流 =================
+     逐行读取 GET /eve/v1/session/:id/stream?follow=true：
+     - progress / content.delta（kind=text）→ 实时拼到当前待答气泡里（打字机）
+     - call.requested / call.settled → 工具活动状态（翻书里找… / 读原文…）
+     - content.completed / turn.settled → 用最终完整文本收尾（兜底重放/断线少收的增量）
+     多问题排队：turn.started 的序号决定增量属于哪一待答气泡，按顺序一一对应。 */
+  var streamCtl = null, liveTimer = null;
+  function firstPending() { for (var i = 0; i < chat.msgs.length; i++) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
+  function scheduleLiveRender() {
+    if (liveTimer) return;
+    liveTimer = setTimeout(function () { liveTimer = null; renderChat(); scrollChatBottom(); }, 80);
   }
-  function streamUrl() { return 'eve/v1/session/' + encodeURIComponent(chat.sid) + '/stream?follow=false'; }
-  async function settledCount() {
-    try { var r = await fetch(streamUrl()); if (!r.ok) return chat.base; return parseStream(await r.text()).settled.length; } catch (e) { return chat.base; }
+  function stopStream() {
+    if (streamCtl) { streamCtl.closed = true; try { streamCtl.abort.abort(); } catch (e) { } streamCtl = null; }
+  }
+  function failAllPending(msg) {
+    chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; delete m.liveText; } });
+    chat.pendingStatus = ''; if (state.tab !== 'assistant') chat.unseen = true;
+    persistChat(); renderChat(); stopStream(); setBusy(false);
+  }
+  function resetLive(ctrl) {
+    var p = firstPending(); if (p) p.liveText = '';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
+  }
+  function onProgress(ctrl, pr) {
+    if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
+    if (ctrl.turnsStarted <= chat.base) return; // 重放已完成轮次的增量：忽略
+    var p = firstPending(); if (!p) return;
+    if ((pr.data.kind || 'text') !== 'text') return; // reasoning 不展示
+    var id = pr.data.partId || '_';
+    if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
+    ctrl.liveParts[id] += pr.data.delta || '';
+    var live = ''; for (var k in ctrl.liveParts) live += ctrl.liveParts[k];
+    p.liveText = live;
+    chat.pendingStatus = ctrl.tool ? (TOOL_LABELS[ctrl.tool] || '正在处理…') : '正在回答…';
+    scheduleLiveRender();
+  }
+  function onFact(ctrl, f) {
+    var d = f.data || {}, t = f.type;
+    if (t === 'turn.started') {
+      ctrl.turnsStarted++;
+      if (ctrl.turnsStarted - 1 === chat.base) {
+        var p = firstPending(); if (p) p.liveText = '';
+        ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+      }
+      return;
+    }
+    if (t === 'content.completed') {
+      ctrl.parts[d.partId] = d;
+      if (d.kind === 'text' && d.phase === 'reply' && typeof d.value === 'string' && ctrl.turnsStarted > chat.base) {
+        var pp = firstPending(); if (pp) { pp.liveText = d.value; scheduleLiveRender(); }
+      }
+      return;
+    }
+    if (t === 'call.requested') {
+      var nm = d.capability && d.capability.name;
+      if (nm && ctrl.turnsStarted > chat.base) { ctrl.tool = nm; chat.pendingStatus = TOOL_LABELS[nm] || '正在处理…'; scheduleLiveRender(); }
+      return;
+    }
+    if (t === 'call.settled') {
+      if (ctrl.turnsStarted > chat.base) { ctrl.tool = null; var pq = firstPending(); chat.pendingStatus = pq && pq.liveText ? '正在回答…' : '正在思考…'; scheduleLiveRender(); }
+      return;
+    }
+    if (t === 'turn.settled') {
+      ctrl.seenSettled++;
+      if (ctrl.seenSettled <= ctrl.settledSkipped) return; // 重放里已处理过的轮次
+      var p = firstPending();
+      if (!p) { chat.base = ctrl.seenSettled; return; }
+      if (d.outcome === 'completed') {
+        var ids = Array.isArray(d.reply) ? d.reply : [], text = '';
+        for (var k = 0; k < ids.length; k++) { var part = ctrl.parts[ids[k]]; if (part && typeof part.value === 'string') text += part.value; }
+        p.pending = false; p.content = text.trim() || (p.liveText || '').trim() || '（没有返回内容）'; delete p.liveText;
+      } else {
+        p.pending = false; p.content = '⚠ 这轮没有完成：' + (d.error || d.reason || d.outcome || 'failed'); delete p.liveText;
+      }
+      chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.tool = null;
+      if (state.tab !== 'assistant') chat.unseen = true;
+      persistChat(); renderChat(); scrollChatBottom();
+      if (shelf.loaded) loadBooks();
+      if (!firstPending()) { stopStream(); setBusy(false); if (typeof updateAiPill === 'function') updateAiPill(); }
+      else { chat.pendingStatus = '正在思考…'; scheduleLiveRender(); }
+    }
+  }
+  function onStreamLine(ctrl, line) {
+    line = line.trim(); if (!line) return;
+    var o; try { o = JSON.parse(line); } catch (e) { return; }
+    if (o.$eve) return; // heartbeat / lease-ended / stream.ended
+    if (o.progress) { onProgress(ctrl, o.progress); return; }
+    if (!o.facts) return;
+    for (var i = 0; i < o.facts.length; i++) onFact(ctrl, o.facts[i]);
+  }
+  function scheduleReconnect(ctrl) {
+    if (ctrl.closed || streamCtl !== ctrl) return;
+    if (ctrl.retries >= 30) { failAllPending('连接中断了，请再发一次'); return; }
+    ctrl.retries++;
+    ctrl.turnsStarted = 0; ctrl.seenSettled = 0; ctrl.settledSkipped = chat.base;
+    setTimeout(function () { if (ctrl.closed || streamCtl !== ctrl || !firstPending()) return; openStream(ctrl); }, Math.min(4000, 600 * ctrl.retries));
+  }
+  async function openStream(ctrl) {
+    resetLive(ctrl); renderChat(); scrollChatBottom();
+    try {
+      var r = await fetch('eve/v1/session/' + encodeURIComponent(ctrl.sid) + '/stream?follow=true', { headers: { 'Accept': 'application/x-ndjson' }, signal: ctrl.abort.signal });
+      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) failAllPending('会话已过期，请再发一次'); return; }
+      if (!r.ok || !r.body) throw new Error('stream HTTP ' + r.status);
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
+      while (true) {
+        var chunk = await reader.read(); if (chunk.done) break;
+        if (ctrl.closed || streamCtl !== ctrl) { try { reader.cancel(); } catch (e) { } return; }
+        buf += dec.decode(chunk.value, { stream: true });
+        var lines = buf.split('\n'); buf = lines.pop();
+        for (var i = 0; i < lines.length; i++) { if (ctrl.closed) return; onStreamLine(ctrl, lines[i]); }
+      }
+      if (ctrl.closed || streamCtl !== ctrl) return;
+      if (firstPending()) scheduleReconnect(ctrl); else stopStream();
+    } catch (e) {
+      if (ctrl.closed || streamCtl !== ctrl || (ctrl.abort && ctrl.abort.signal.aborted)) return;
+      if (firstPending()) scheduleReconnect(ctrl);
+    }
+  }
+  function ensureStream() {
+    if (!chat.sid || !firstPending()) return;
+    if (streamCtl && streamCtl.sid === chat.sid && !streamCtl.closed) return;
+    stopStream();
+    var ctrl = { sid: chat.sid, abort: new AbortController(), closed: false, turnsStarted: 0, seenSettled: 0, settledSkipped: chat.base, parts: {}, liveParts: {}, tool: null, retries: 0 };
+    streamCtl = ctrl;
+    openStream(ctrl);
   }
   async function postMsg(path, body) {
     var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -745,52 +857,6 @@
     if (r.status === 409 || r.status === 404) return { __expired: true };
     if (!r.ok) return { __error: (d && (d.error || d.message)) || ('HTTP ' + r.status) };
     return d || {};
-  }
-  var pollTimer = null;
-  function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
-  function startPoll() { stopPoll(); pollTimer = setInterval(poll, 800); poll(); }
-  var polling = false;
-  async function poll() {
-    if (!chat.busy || !chat.sid || polling) return;
-    polling = true;
-    try {
-      var r = await fetch(streamUrl());
-      if (r.status === 404 || r.status === 409) { stopPoll(); failAllPending('会话已过期，请再发一次'); return; }
-      var res = parseStream(await r.text());
-      if (res.settled.length > chat.base) {
-        var fresh = res.settled.slice(chat.base);
-        for (var i = 0; i < fresh.length; i++) {
-          var s = fresh[i];
-          // 按顺序配给最早的 pending 回答气泡
-          var p = firstPending();
-          if (!p) break;
-          if (s.outcome === 'completed') {
-            var ids = Array.isArray(s.reply) ? s.reply : [], text = '';
-            for (var k = 0; k < ids.length; k++) { var part = res.parts[ids[k]]; if (part && typeof part.value === 'string') text += part.value; }
-            if (!text) { for (var id in res.parts) { if (res.parts[id].kind === 'text' && res.parts[id].phase === 'reply') text += res.parts[id].value || ''; } }
-            p.pending = false; p.content = text.trim() || '（没有返回内容）';
-          } else {
-            p.pending = false; p.content = '⚠ 这轮没有完成：' + (s.error || s.reason || s.outcome || 'failed');
-          }
-        }
-        chat.base = res.settled.length; chat.pendingStatus = '';
-        if (fresh.length && state.tab !== 'assistant') chat.unseen = true;
-        persistChat(); renderChat(); scrollChatBottom();
-        if (shelf.loaded) loadBooks();
-        var still = firstPending();
-        if (!still) { stopPoll(); setBusy(false); }
-      } else if (firstPending()) {
-        var st = (res.lastTool && TOOL_LABELS[res.lastTool]) ? TOOL_LABELS[res.lastTool] : '正在思考…';
-        if (st !== chat.pendingStatus) { chat.pendingStatus = st; renderChat(); scrollChatBottom(); }
-      }
-    } catch (e) { /* 网络抖动，下次轮询重试 */ }
-    finally { polling = false; }
-  }
-  function firstPending() { for (var i = 0; i < chat.msgs.length; i++) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
-  function failAllPending(msg) {
-    chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; } });
-    chat.pendingStatus = ''; if (state.tab !== 'assistant') chat.unseen = true;
-    persistChat(); renderChat(); stopPoll(); setBusy(false);
   }
   async function cancelTurn() {
     if (!chat.sid || !chat.busy) return;
@@ -802,7 +868,7 @@
   async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
     var wasBusy = chat.busy;
-    var ta = $('#ta'); ta.value = ''; autosize(); updateSendBtn();
+    var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
     chat.msgs.push({ role: 'assistant', content: '', pending: true });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
@@ -815,7 +881,6 @@
         if (res.__expired || res.__error) throw new Error(res.__error || '创建会话失败');
         chat.sid = res.sessionId;
       } else {
-        if (!wasBusy) chat.base = await settledCount();
         res = await postMsg('eve/v1/session/' + encodeURIComponent(chat.sid), { message: text });
         if (res.__expired) {
           chat.sid = null; chat.base = 0;
@@ -824,9 +889,10 @@
         if (res.__error || res.__expired) throw new Error(res.__error || '发送失败');
         if (res.sessionId) chat.sid = res.sessionId;
       }
-      persistChat(); startPoll();
+      persistChat(); ensureStream();
     } catch (e) { failAllPending(String((e && e.message) || e)); }
   }
+
   var ta = $('#ta');
   function autosize() { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; }
   ta.addEventListener('input', function () { autosize(); updateSendBtn(); });
@@ -840,6 +906,7 @@
     if (chat.sid) {
       try { fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/end', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () { }); } catch (e) { }
     }
+    stopStream();
     chat = { sid: null, msgs: [], base: 0, busy: false, pendingStatus: '' };
     persistChat(); renderChat(); toast('已开始新对话');
   });

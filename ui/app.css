@@ -312,3 +312,6 @@ svg{display:block}
 @keyframes pillIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 
 .round-btn.mic.busy{opacity:.45;animation:pulse 1s infinite}
+
+.live-foot{font-size:11.5px;color:var(--label2);margin-top:6px;line-height:1.4}
+.live-txt > :last-child{margin-bottom:0}
