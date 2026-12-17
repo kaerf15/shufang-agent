@@ -34,6 +34,11 @@ export const APP_HTML = String.raw`<!doctype html>
     <!-- 书架 -->
     <section class="tab" id="tab-shelf">
       <div class="tip" id="shelfTip" hidden><span>第一次用？点书就能看；下滑自动读下一章；右上角「目录」跳章；右下角可问 AI 或听书。把本页「添加到主屏幕」还能当 App 用。</span><button id="shelfTipClose" aria-label="知道了">✕</button></div>
+      <button class="ai-bar" id="shelfAsk">
+        <span class="ai-orb"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg></span>
+        <span class="ai-txt"><b>问 AI：想看什么、想找什么书？</b><small>聊剧情、找书、配封面、记书源，都可以</small></span>
+        <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
       <div class="searchbar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
         <input id="bookSearch" type="search" placeholder="搜索书架" autocomplete="off">
@@ -450,6 +455,19 @@ svg{display:block}
   .ttsbar { left:50%; right:auto; transform:translateX(-50%); width:640px; }
   .rd-fabs { right:calc(50% - 340px + 16px); }
 }
+
+/* AI Native 入口条 */
+.ai-bar{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:12px 16px 2px;padding:12px 14px;border-radius:16px;border:.5px solid var(--sep);
+  background:var(--card);text-align:left;box-shadow:var(--shadow);color:var(--label)}
+.ai-bar:active{background:var(--fill)}
+.ai-orb{flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;
+  background:linear-gradient(145deg,#007aff,#5856d6);box-shadow:0 4px 14px rgba(0,90,255,.28);margin:0}
+.ai-txt{flex:1;min-width:0;display:block}
+.ai-txt b{display:block;font-size:15.5px;font-weight:600;line-height:1.35}
+.ai-txt small{display:block;font-size:12.5px;color:var(--label2);margin-top:2px}
+.ai-bar .chev{flex:none;color:var(--label3)}
+.ctx-tag{display:block;font-size:11.5px;line-height:1.4;opacity:.78;margin-bottom:2px;font-weight:500}
+.ailink{text-decoration:underline;text-underline-offset:2px}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -528,6 +546,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     $('#bookList').innerHTML = h;
   }
   $('#bookSearch').addEventListener('input', renderBooks);
+  var shelfAsk = $('#shelfAsk'); if (shelfAsk) shelfAsk.onclick = function () { showTab('assistant', true); setTimeout(function () { try { $('#ta').focus(); } catch (e) { } }, 200); };
   $('#bookList').addEventListener('click', function (e) {
     var r = e.target.closest('.book-row'); if (r) openBook(r.getAttribute('data-slug'));
   });
@@ -745,8 +764,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
     if (chat.busy) { toast('AI 还在回答上一个问题，稍等一下'); return; }
     ta.value = ''; aiAutosize();
-    var ctx = '（我在读《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节「' + ((reader.chapter && reader.chapter.title) || '') + '」）';
-    sendMessage(ctx + text);
+    var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
+    sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
   }
   $('#aiTa').addEventListener('input', aiAutosize);
   $('#aiTa').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); aiSend(); } });
@@ -1060,6 +1079,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   function inlineFmt(s) {
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/\[([^\]]+)\]\(((?:book|chapter|listen):\/\/[^)\s]+)\)/g, '<a href="$2" class="ailink">$1</a>');
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
     return s;
   }
@@ -1098,7 +1118,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     return out.join('');
   }
   function msgHtml(m) {
-    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
     if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     return '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
@@ -1207,11 +1227,11 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       await fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     } catch (e) { toast('停止失败：' + ((e && e.message) || e)); }
   }
-  async function sendMessage(text) {
+  async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
     var wasBusy = chat.busy;
     var ta = $('#ta'); ta.value = ''; autosize(); updateSendBtn();
-    chat.msgs.push({ role: 'user', content: text });
+    chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
     chat.msgs.push({ role: 'assistant', content: '', pending: true });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
@@ -1313,6 +1333,29 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     } catch (e) { toast('无法使用麦克风：' + ((e && e.message) || e)); }
   }
   micBtn.addEventListener('click', toggleMic);
+
+  /* ---------- AI 回复里的应用内链接：book:// chapter:// listen:// ---------- */
+  async function actOnLink(kind, slug, idx) {
+    try {
+      var sameBook = reader.book && reader.book.slug === slug && !pageView.hidden;
+      if (!sameBook) {
+        var r = await fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)); var b = await r.json();
+        if (b.error) { toast('没找到这本书'); return; }
+        stopTTS(); teardownStream(); reader.book = b; reader.index = -1; reader.chapter = null; reader.stream = null; pageOpen();
+      }
+      closeAiSheet(); closeTocSheet();
+      if (kind === 'book') { renderDetail(); return; }
+      await openReader(idx, 0);
+      if (kind === 'listen') startTTS(idx);
+    } catch (e) { toast('这个链接暂时打不开'); }
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="book://"],a[href^="chapter://"],a[href^="listen://"]');
+    if (!a) return;
+    e.preventDefault();
+    var m = (a.getAttribute('href') || '').match(/^(book|chapter|listen):\/\/([a-z0-9_-]+)(?:\/(\d+))?/i);
+    if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0);
+  });
 
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();

@@ -287,3 +287,16 @@ svg{display:block}
   .ttsbar { left:50%; right:auto; transform:translateX(-50%); width:640px; }
   .rd-fabs { right:calc(50% - 340px + 16px); }
 }
+
+/* AI Native 入口条 */
+.ai-bar{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:12px 16px 2px;padding:12px 14px;border-radius:16px;border:.5px solid var(--sep);
+  background:var(--card);text-align:left;box-shadow:var(--shadow);color:var(--label)}
+.ai-bar:active{background:var(--fill)}
+.ai-orb{flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;
+  background:linear-gradient(145deg,#007aff,#5856d6);box-shadow:0 4px 14px rgba(0,90,255,.28);margin:0}
+.ai-txt{flex:1;min-width:0;display:block}
+.ai-txt b{display:block;font-size:15.5px;font-weight:600;line-height:1.35}
+.ai-txt small{display:block;font-size:12.5px;color:var(--label2);margin-top:2px}
+.ai-bar .chev{flex:none;color:var(--label3)}
+.ctx-tag{display:block;font-size:11.5px;line-height:1.4;opacity:.78;margin-bottom:2px;font-weight:500}
+.ailink{text-decoration:underline;text-underline-offset:2px}

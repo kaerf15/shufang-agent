@@ -74,6 +74,7 @@
     $('#bookList').innerHTML = h;
   }
   $('#bookSearch').addEventListener('input', renderBooks);
+  var shelfAsk = $('#shelfAsk'); if (shelfAsk) shelfAsk.onclick = function () { showTab('assistant', true); setTimeout(function () { try { $('#ta').focus(); } catch (e) { } }, 200); };
   $('#bookList').addEventListener('click', function (e) {
     var r = e.target.closest('.book-row'); if (r) openBook(r.getAttribute('data-slug'));
   });
@@ -291,8 +292,8 @@
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
     if (chat.busy) { toast('AI 还在回答上一个问题，稍等一下'); return; }
     ta.value = ''; aiAutosize();
-    var ctx = '（我在读《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节「' + ((reader.chapter && reader.chapter.title) || '') + '」）';
-    sendMessage(ctx + text);
+    var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
+    sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
   }
   $('#aiTa').addEventListener('input', aiAutosize);
   $('#aiTa').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); aiSend(); } });
@@ -606,6 +607,7 @@
   function inlineFmt(s) {
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/\[([^\]]+)\]\(((?:book|chapter|listen):\/\/[^)\s]+)\)/g, '<a href="$2" class="ailink">$1</a>');
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
     return s;
   }
@@ -644,7 +646,7 @@
     return out.join('');
   }
   function msgHtml(m) {
-    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
     if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     return '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
@@ -753,11 +755,11 @@
       await fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     } catch (e) { toast('停止失败：' + ((e && e.message) || e)); }
   }
-  async function sendMessage(text) {
+  async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
     var wasBusy = chat.busy;
     var ta = $('#ta'); ta.value = ''; autosize(); updateSendBtn();
-    chat.msgs.push({ role: 'user', content: text });
+    chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
     chat.msgs.push({ role: 'assistant', content: '', pending: true });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
@@ -859,6 +861,29 @@
     } catch (e) { toast('无法使用麦克风：' + ((e && e.message) || e)); }
   }
   micBtn.addEventListener('click', toggleMic);
+
+  /* ---------- AI 回复里的应用内链接：book:// chapter:// listen:// ---------- */
+  async function actOnLink(kind, slug, idx) {
+    try {
+      var sameBook = reader.book && reader.book.slug === slug && !pageView.hidden;
+      if (!sameBook) {
+        var r = await fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)); var b = await r.json();
+        if (b.error) { toast('没找到这本书'); return; }
+        stopTTS(); teardownStream(); reader.book = b; reader.index = -1; reader.chapter = null; reader.stream = null; pageOpen();
+      }
+      closeAiSheet(); closeTocSheet();
+      if (kind === 'book') { renderDetail(); return; }
+      await openReader(idx, 0);
+      if (kind === 'listen') startTTS(idx);
+    } catch (e) { toast('这个链接暂时打不开'); }
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="book://"],a[href^="chapter://"],a[href^="listen://"]');
+    if (!a) return;
+    e.preventDefault();
+    var m = (a.getAttribute('href') || '').match(/^(book|chapter|listen):\/\/([a-z0-9_-]+)(?:\/(\d+))?/i);
+    if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0);
+  });
 
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
