@@ -51,6 +51,7 @@
   function loadBooks() {
     fetch('eve/v1/web/books').then(function (r) { return r.json(); }).then(function (d) {
       shelf.books = d.books || []; shelf.loaded = true; renderBooks();
+      if (typeof renderChat === 'function') renderChat();
     }).catch(function (e) { $('#bookList').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
   }
   function renderBooks() {
@@ -645,10 +646,46 @@
     flushPara(); closeList();
     return out.join('');
   }
+  function escRe(t) { return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  var _titleRe = null, _titleSig = '';
+  function titleRe() {
+    var sig = shelf.books.map(function (b) { return b.slug + ':' + b.title; }).join('|');
+    if (_titleRe !== undefined && sig === _titleSig) return _titleRe;
+    var titles = shelf.books.map(function (b) { return b.title; }).filter(function (t) { return t && t.length >= 2; });
+    titles.sort(function (a, b) { return b.length - a.length; });
+    _titleSig = sig;
+    _titleRe = titles.length ? new RegExp('(《\\s*(?:' + titles.map(escRe).join('|') + ')\\s*》|(?:' + titles.map(escRe).join('|') + '))', 'g') : null;
+    return _titleRe;
+  }
+  function bookByTitleText(raw) {
+    var t = String(raw).replace(/^《\s*/, '').replace(/\s*》$/, '').trim();
+    for (var i = 0; i < shelf.books.length; i++) if (shelf.books[i].title === t) return shelf.books[i];
+    return null;
+  }
+  // 把 AI 回复里提到的书架书名自动变成可点的 book:// 链接（已有的 <a> 内不重复处理）
+  function linkifyBooks(html) {
+    if (!html || !shelf.books.length) return html;
+    var re = titleRe(); if (!re) return html;
+    var parts = html.split(/(<[^>]+>)/), inA = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p.charAt(0) === '<' && p.charAt(p.length - 1) === '>') {
+        if (/^<a\b/i.test(p)) inA++;
+        else if (/^<\/a>/i.test(p)) inA = Math.max(0, inA - 1);
+        continue;
+      }
+      if (inA > 0 || !p) continue;
+      parts[i] = p.replace(re, function (m) {
+        var b = bookByTitleText(m); if (!b) return m;
+        return '<a class="ailink" href="book://' + encodeURIComponent(b.slug) + '">' + m + '</a>';
+      });
+    }
+    return parts.join('');
+  }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
     if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
-    return '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+    return '<div class="msg in"><div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
   function renderChat() {
     var empty = chat.msgs.length === 0;
@@ -863,8 +900,13 @@
   micBtn.addEventListener('click', toggleMic);
 
   /* ---------- AI 回复里的应用内链接：book:// chapter:// listen:// ---------- */
-  async function actOnLink(kind, slug, idx) {
+  async function actOnLink(kind, slug, idx, label) {
     try {
+      if (label) {
+        var wantTitle = String(label).replace(/^《\s*/, '').replace(/\s*》$/, '').trim();
+        var byLabel = shelf.books.filter(function (x) { return x.title === wantTitle || x.slug === slug; })[0];
+        if (byLabel) slug = byLabel.slug;
+      }
       var sameBook = reader.book && reader.book.slug === slug && !pageView.hidden;
       if (!sameBook) {
         var r = await fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)); var b = await r.json();
@@ -882,7 +924,7 @@
     if (!a) return;
     e.preventDefault();
     var m = (a.getAttribute('href') || '').match(/^(book|chapter|listen):\/\/([a-z0-9_-]+)(?:\/(\d+))?/i);
-    if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0);
+    if (m) actOnLink(m[1], m[2], m[3] ? parseInt(m[3], 10) : 0, (a.innerText || a.textContent || '').trim());
   });
 
   /* ================= 启动 ================= */
