@@ -2,6 +2,7 @@ import { defineChannel, DELETE, GET, POST } from "eve/channels";
 import { bookStats, getBooks } from "../lib/library";
 import { addSite, removeSite, searchSites } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
+import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
 
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
 const TEXT_HEADERS = { "cache-control": "no-store" };
@@ -92,6 +93,32 @@ export default defineChannel({
     DELETE("/eve/v1/web/sites/:id", async (_request, { params }) => {
       const ok = removeSite(params.id);
       return Response.json({ ok }, { status: ok ? 200 : 404 });
+    }),
+
+    // ---------- 听书：缓存状态 / 后台预生成 ----------
+    GET("/eve/v1/web/tts/cache", async (request) => {
+      const u = new URL(request.url);
+      const slug = u.searchParams.get("slug") || "";
+      const voice = u.searchParams.get("voice") || "";
+      const book = getBooks().find((b) => b.slug === slug);
+      if (!book) return Response.json({ error: "book not found" }, { status: 404 });
+      const chapters = book.chapters.map((c, i) => ({ i, ch: (c.f || "").replace(/\.html?$/i, "") || String(i).padStart(4, "0") }));
+      return Response.json({ slug, voice, chapters: ttsCacheStatus(slug, voice, chapters) });
+    }),
+    POST("/eve/v1/web/tts/prefetch", async (request) => {
+      try {
+        const body = (await readJson<{ slug?: string; chapters?: number[]; voice?: string }>(request));
+        if (!body.slug || !Array.isArray(body.chapters) || !body.voice) return Response.json({ error: "slug, chapters[], voice are required" }, { status: 400 });
+        const res = await startPrefetch(body.slug, body.chapters, body.voice);
+        return Response.json(res, { status: res.ok ? 200 : 400 });
+      } catch (e) {
+        return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });
+      }
+    }),
+    GET("/eve/v1/web/tts/job/:id", async (_request, { params }) => {
+      const job = getJob(params.id);
+      if (!job) return Response.json({ error: "job not found" }, { status: 404 });
+      return Response.json(job);
     }),
 
     // ---------- 语音输入：DeepSeek ASR ----------
