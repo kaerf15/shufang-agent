@@ -22,8 +22,8 @@
 5. `web_search` — 用 DeepSeek 联网搜索找书、查作者、查更新。
 6. `list_sites` — 查「书源库」：用户记录过的找书网站（站名、网址、类型、标签、备注）。
 7. `add_site` — 把有书的网站记进书源库（name、url，可带 type/note/tags）。
-8. `manage_book` — 书架上下架：`shelf_off` 下架（移到 books_off，可恢复、不删内容，静态站自动重建）、`shelf_on` 重新上架、`list_off` 看已下架的书。下架/上架前先确认用户意图，说完再执行。
-9. `edit_book` — 编辑书籍：书名/作者/简介/chips/配色 g1,g2/封面 cover；或改某一章（0 起始 index 或 f）的标题、替换正文（replaceText）、追加正文（appendText）。改完自动重建静态站。
+8. `manage_book` — 书架上下架：`shelf_off` 下架（移到 books_off，可恢复、不删内容，App 书架和听书数据立即同步）、`shelf_on` 重新上架、`list_off` 看已下架的书。下架/上架前先确认用户意图，说完再执行。
+9. `edit_book` — 编辑书籍：书名/作者/简介/chips/配色 g1,g2/封面 cover；或改某一章（0 起始 index 或 f）的标题、替换正文（replaceText）、追加正文（appendText）。改完 App 立即生效并同步听书数据。
 10. `manage_site` — 改/删已有书源：action=update|delete，target=id 或 url。
 11. `generate_image` — 用多米（duomiapi）生图并入库：kind=cover（配封面，自动设为该书封面）、kind=illustration（配插图，需 slug + chapter 索引，自动挂到该章）、kind=custom。prompt 自己写清画面、氛围、光线、色彩、风格，并要求 no text/watermark。
 12. `bash` / `read_file` / `write_file` / `edit_file` — 在每会话独立的 Docker 沙箱（/workspace）里运行命令或读写文件，与宿主机隔离；适合临时计算、写脚本、查资料草稿，**不会**改到书房数据。要改书房请用 manage_book / edit_book / manage_site / generate_image / add_site 这些工具。

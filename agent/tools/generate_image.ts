@@ -8,7 +8,7 @@ import { rebuildSite } from "../lib/manage";
 import type { Book } from "../lib/library";
 
 const BOOKS_DIR = process.env.BOOKS_DIR || "/srv/books-src/data/books";
-const ASSETS_DIR = process.env.ASSETS_DIR || "/srv/books-src/assets";
+const ASSETS_DIR = process.env.ASSETS_DIR || "/srv/shudan-assets";
 
 function findBookFile(slug: string): { file: string; book: Book } | null {
   if (!existsSync(BOOKS_DIR)) return null;
@@ -25,7 +25,7 @@ function findBookFile(slug: string): { file: string; book: Book } | null {
 
 export default defineTool({
   description:
-    "Generate an image with 多米 (duomiapi, default gpt-image-2.5-sunburst) and save it into 书房 assets. Use kind=cover with slug to make a book cover (saved to assets/covers/<slug>.<ext>, set as the book's cover, rebuilds the site). Use kind=illustration with slug + chapter (0-based index) to draw an illustration for that chapter and attach it (chapters[i].img), rebuilds the site. Use kind=custom (with a short English file name) for other pictures. Write a rich visual prompt yourself (scene, characters, mood, lighting, colors, style; no text/watermark in image).",
+    "Generate an image with 多米 (duomiapi, default gpt-image-2.5-sunburst) and save it into 书房 assets. Use kind=cover with slug to make a book cover (saved to assets/covers/<slug>.<ext>, set as the book's cover). Use kind=illustration with slug + chapter (0-based index) to draw an illustration for that chapter and attach it (chapters[i].img). Use kind=custom (with a short English file name) for other pictures. Write a rich visual prompt yourself (scene, characters, mood, lighting, colors, style; no text/watermark in image).",
   inputSchema: z.object({
     kind: z.enum(["cover", "illustration", "custom"]).describe("What the image is for"),
     prompt: z.string().min(4).describe("Detailed image prompt (English is fine; include mood, lighting, style; ask for no text/watermark)"),
@@ -62,7 +62,7 @@ export default defineTool({
         (found.book as { cover?: string }).cover = publicUrl;
         writeFileSync(found.file, JSON.stringify(found.book), "utf8");
         const build = rebuildSite();
-        return { ok: true, kind: "cover", image: publicUrl, slug, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: build.ok ? "封面已生成并设为该书封面，静态站已重建" : `封面已保存但重建失败：${build.stderr}` };
+        return { ok: true, kind: "cover", image: publicUrl, slug, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: "封面已生成并设为该书封面" };
       }
 
       if (chapter === undefined || chapter < 0 || chapter >= found.book.chapters.length) {
@@ -76,7 +76,7 @@ export default defineTool({
       writeFileSync(found.file, JSON.stringify(found.book), "utf8");
       const build = rebuildSite();
       const publicUrl = `/books/assets/${slug}/${filename}`;
-      return { ok: true, kind: "illustration", image: publicUrl, slug, chapter, chapterTitle: found.book.chapters[chapter].t, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: build.ok ? "插图已生成并挂到该章，静态站已重建" : `插图已保存但重建失败：${build.stderr}` };
+      return { ok: true, kind: "illustration", image: publicUrl, slug, chapter, chapterTitle: found.book.chapters[chapter].t, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: "插图已生成并挂到该章" };
     }
 
     // custom

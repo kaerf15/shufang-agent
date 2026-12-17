@@ -26,10 +26,19 @@ function findBookFile(dir: string, slug: string): string | null {
   return null;
 }
 
-/** 重新构建静态书房（会复制 assets、重新生成 54 本书页面）。 */
+/**
+ * 数据变更后同步生成听书后端读取的极简章节 HTML（旧书房静态站已下线，不再构建网页）。
+ * 等价于 `node scripts/build-tts-webroot.mjs`。
+ */
 export function rebuildSite(): { ok: boolean; stdout: string; stderr: string } {
-  if (!existsSync(BUILD_SCRIPT)) return { ok: false, stdout: "", stderr: "build.py not found: " + BUILD_SCRIPT };
-  const r = spawnSync("python3", [BUILD_SCRIPT], { cwd: BOOKS_SRC, encoding: "utf8", timeout: 180_000 });
+  const script = process.env.TTS_WEBROOT_SCRIPT || join(process.cwd(), "scripts", "build-tts-webroot.mjs");
+  if (!existsSync(script)) { resetLibraryCache(); return { ok: true, stdout: "tts-webroot script not found; skipped", stderr: "" }; }
+  const r = spawnSync(process.execPath, [script], {
+    cwd: process.cwd(),
+    env: { ...process.env, BOOKS_DIR, TTS_WEBROOT: process.env.TTS_WEBROOT || "/srv/shudan-tts-webroot" },
+    encoding: "utf8",
+    timeout: 180_000,
+  });
   resetLibraryCache();
   const ok = r.status === 0;
   return { ok, stdout: (r.stdout || "").trim().slice(-400), stderr: (r.stderr || r.error?.message || "").trim().slice(-400) };
@@ -45,7 +54,7 @@ function moveBook(slug: string, from: string, to: string): { ok: boolean; messag
   const build = rebuildSite();
   return {
     ok: true,
-    message: (from === BOOKS_DIR ? `已下架《${slug}》（文件移到 ${to}）` : `已重新上架《${slug}》`) + (build.ok ? "，静态站已重建。" : `，但重建静态站失败：${build.stderr || build.stdout}`),
+    message: (from === BOOKS_DIR ? `已下架《${slug}》（文件移到 ${to}）` : `已重新上架《${slug}》`) + (build.ok ? "，听书数据已同步。" : `，但同步听书数据失败：${build.stderr || build.stdout}`),
   };
 }
 
@@ -82,7 +91,7 @@ function splitParagraphs(text: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/** 编辑书名/作者/简介/标签/配色/封面，或改某章标题、替换/追加正文；随后重建静态站。 */
+/** 编辑书名/作者/简介/标签/配色/封面，或改某章标题、替换/追加正文；随后同步听书数据（不再构建网页）。 */
 export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR) {
   const file = findBookFile(dir, slug);
   if (!file) return { ok: false, error: `No book with slug "${slug}"` };
