@@ -52,6 +52,7 @@
   function loadBooks() {
     fetch('eve/v1/web/books').then(function (r) { return r.json(); }).then(function (d) {
       shelf.books = d.books || []; shelf.loaded = true; renderBooks();
+      if (typeof refreshOffShelf === 'function') refreshOffShelf();
       if (typeof renderChat === 'function') renderChat();
     }).catch(function (e) { $('#bookList').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
   }
@@ -80,6 +81,44 @@
   $('#bookList').addEventListener('click', function (e) {
     var r = e.target.closest('.book-row'); if (r) openBook(r.getAttribute('data-slug'));
   });
+
+  /* ---------- 上架 / 下架（用户自己在 App 里操作，不用经过 AI） ---------- */
+  var offBooks = [];
+  function refreshOffShelf() {
+    fetch('eve/v1/web/books/off').then(function (r) { return r.json(); }).then(function (d) {
+      offBooks = d.books || [];
+      var w = $('#shelfOffWrap'); if (!w) return;
+      if (!offBooks.length) { w.hidden = true; w.innerHTML = ''; return; }
+      w.hidden = false;
+      w.innerHTML = '<button class="linkbtn" id="shelfOffBtn">已下架 ' + offBooks.length + ' 本 · 点这里恢复</button>';
+      $('#shelfOffBtn').onclick = openOffSheet;
+    }).catch(function () { });
+  }
+  function openOffSheet() { $('#offSheet').classList.add('on'); $('#offBackdrop').classList.add('on'); renderOffSheet(); }
+  function closeOffSheet() { $('#offSheet').classList.remove('on'); $('#offBackdrop').classList.remove('on'); }
+  function renderOffSheet() {
+    var host = $('#offBody'); if (!host) return;
+    if (!offBooks.length) { host.innerHTML = '<div class="empty">没有下架的书</div>'; return; }
+    var rows = '';
+    for (var i = 0; i < offBooks.length; i++) {
+      var b = offBooks[i];
+      rows += '<div class="lch-row"><div class="lch-main"><div class="lch-title">' + esc(b.title) + '</div><div class="lch-sub">' + esc(b.author) + ' · ' + b.chapters + ' 节</div></div><button class="lch-cache" data-on="' + esc(b.slug) + '">重新上架</button></div>';
+    }
+    host.innerHTML = '<div class="group">' + rows + '</div>';
+    $$('#offBody [data-on]').forEach(function (btn) { btn.onclick = function () { shelfAction('on', btn.getAttribute('data-on')); }; });
+  }
+  async function shelfAction(kind, slug) {
+    try {
+      var d = await postMsg('eve/v1/web/books/' + kind, { slug: slug });
+      if (!d || d.__error || d.ok === false) { toast((d && (d.error || d.message)) || '操作没成功，请再试一次'); return; }
+      toast(kind === 'off' ? '已下架，可在书架底部「已下架」恢复' : '已重新上架');
+      await loadBooks();
+      if ($('#offSheet').classList.contains('on')) renderOffSheet();
+      if (kind === 'off') closePage();
+    } catch (e) { toast('操作没成功，请再试一次'); }
+  }
+  $('#offClose').addEventListener('click', closeOffSheet);
+  $('#offBackdrop').addEventListener('click', closeOffSheet);
 
   /* ---------- 页面栈：书架 → 详情 → 阅读（无限滚动 + 顶部目录 + 问 AI） ---------- */
   var pageView = $('#pageView'), pageBody = $('#pageBody');
@@ -119,10 +158,12 @@
       '<div class="detail-chips"><span>' + b.chapters + ' 节</span><span>' + b.wan + ' 万字</span>' + (b.status ? '<span>' + esc(b.status) + '</span>' : '') + '</div></div></section>' +
       '<div class="detail-actions"><button class="bigbtn" id="btnContinue">' + (p ? '继续阅读 · 第 ' + (cur + 1) + ' 节' : '开始阅读') + '</button></div>' +
       (b.desc ? '<p class="detail-desc">' + esc(b.desc) + '</p>' : '') +
+      '<div class="detail-danger"><button id="btnShelfOff">下架这本书</button></div>' +
       '<div class="section-head"><span>目录 · 共 ' + b.chapters + ' 节</span><span class="hint">' + (p ? '上次读到第 ' + (cur + 1) + ' 节' : '还没开始读') + '</span></div>' +
       '<div class="group" id="tocGroup"></div><div class="toc-more"><button class="linkbtn" id="tocMore" hidden>显示更多章节</button></div>';
     pageBody.innerHTML = h; renderToc(tocLimit);
     $('#btnContinue').onclick = function () { openReader(cur, p && p.i === cur ? p.frac : 0); };
+    var bo = $('#btnShelfOff'); if (bo) bo.onclick = function () { if (confirm('下架《' + b.title + '》？\n会从书架隐藏，可随时在书架底部「已下架」里恢复。')) shelfAction('off', b.slug); };
     $('#tocMore').onclick = function () { tocLimit += 300; renderToc(tocLimit); };
     pageView.scrollTop = 0;
   }
@@ -522,7 +563,7 @@
       var s = arr[i];
       var tags = (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
       var sub = hostOf(s.url) + (s.type ? ' · ' + s.type : '');
-      h += '<div class="site-row" data-url="' + esc(s.url) + '">' +
+      h += '<div class="site-row" data-id="' + esc(s.id) + '" data-url="' + esc(s.url) + '">' +
         '<button class="del-badge" data-id="' + esc(s.id) + '" data-name="' + esc(s.name) + '" aria-label="删除">−</button>' +
         '<div class="site-icon">' + esc((s.name || '?').trim().charAt(0)) + '</div>' +
         '<div class="site-main">' +
@@ -547,26 +588,39 @@
       fetch('eve/v1/web/sites/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () { loadSites(); toast('已删除'); });
       return;
     }
-    if (state.editing) return;
     var row = e.target.closest('.site-row'); if (!row) return;
+    if (state.editing) {
+      var sid = row.getAttribute('data-id');
+      var st = sites.list.filter(function (x) { return x.id === sid; })[0];
+      if (st) openSheet(st);
+      return;
+    }
     var url = row.getAttribute('data-url'); if (url) window.open(url, '_blank', 'noopener');
   });
   $('#btnEdit').addEventListener('click', function () {
     state.editing = !state.editing;
     $('#siteList').classList.toggle('editing', state.editing);
     $('#btnEdit').textContent = state.editing ? '完成' : '编辑';
+    if (state.editing) toast('点某个书源可以修改；红色减号是删除');
   });
 
   /* 添加书源 Sheet */
   var backdrop = $('#backdrop'), sheet = $('#sheet');
-  function openSheet() {
+  var editSiteId = null;
+  function openSheet(site) {
+    editSiteId = site ? site.id : null;
     backdrop.classList.add('on'); sheet.classList.add('on');
-    ['fName', 'fUrl', 'fType', 'fTags', 'fNote'].forEach(function (id) { $('#' + id).value = ''; });
+    var tt = $('#siteSheetTitle'); if (tt) tt.textContent = site ? '编辑书源' : '添加书源';
+    $('#fName').value = site ? (site.name || '') : '';
+    $('#fUrl').value = site ? (site.url || '') : '';
+    $('#fType').value = site ? (site.type || '') : '';
+    $('#fTags').value = site ? (site.tags || []).join(', ') : '';
+    $('#fNote').value = site ? (site.note || '') : '';
     setTimeout(function () { try { $('#fName').focus(); } catch (e) { } }, 300);
   }
   function closeSheet() { backdrop.classList.remove('on'); sheet.classList.remove('on'); }
-  $('#btnAdd').addEventListener('click', openSheet);
-  $('#emptyAdd').addEventListener('click', openSheet);
+  $('#btnAdd').addEventListener('click', function () { openSheet(); });
+  $('#emptyAdd').addEventListener('click', function () { openSheet(); });
   $('#sheetCancel').addEventListener('click', closeSheet);
   backdrop.addEventListener('click', closeSheet);
   $('#sheetSave').addEventListener('click', function () {
@@ -575,6 +629,7 @@
       tags: $('#fTags').value.trim(), note: $('#fNote').value.trim()
     };
     if (!body.url) { toast('网址要填'); $('#fUrl').focus(); return; }
+    if (editSiteId) body.id = editSiteId;
     fetch('eve/v1/web/sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (d) {

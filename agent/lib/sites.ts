@@ -146,7 +146,8 @@ export function addSite(input: { name?: string; url: string; type?: string; note
   if (!url) throw new Error("网址需要以 http:// 或 https:// 开头");
   const existing = sites.find((s) => s.url === url);
   if (existing) {
-    if (input.note) existing.note = String(input.note).slice(0, 600);
+    if (input.name) existing.name = String(input.name).trim().slice(0, 60) || existing.name;
+    if (input.note !== undefined) existing.note = String(input.note).slice(0, 600);
     if (input.type) existing.type = String(input.type).slice(0, 40);
     if (input.tags) existing.tags = cleanTags(input.tags);
     saveSites(sites);

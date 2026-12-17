@@ -4,9 +4,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bookStats, getBooks } from "../lib/library";
-import { addSite, removeSite, searchSites } from "../lib/sites";
+import { addSite, removeSite, searchSites, updateSite } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
+import { listOff, shelfOff, shelfOn } from "../lib/manage";
 
 
 const MANIFEST = {
@@ -30,11 +31,11 @@ const MANIFEST = {
 };
 
 const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
-const CACHE = 'shudan-shell-v1-20261219i';
+const CACHE = 'shudan-shell-v1-20261219j';
 const SHELL = [
   '/books/agent/',
-  '/books/agent/eve/v1/web/app.css?v=20261219i',
-  '/books/agent/eve/v1/web/app.js?v=20261219i',
+  '/books/agent/eve/v1/web/app.css?v=20261219j',
+  '/books/agent/eve/v1/web/app.js?v=20261219j',
   '/books/agent/eve/v1/web/manifest.webmanifest',
   '/books/assets/icons/icon-192.png',
   '/books/assets/icons/icon-512.png',
@@ -94,7 +95,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219i";
+  const v = process.env.APP_VERSION || "20261219j";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -162,6 +163,21 @@ export default defineChannel({
       });
     }),
 
+    // ---------- 书架上下架（用户在 App 里直接操作；权限在服务端 root 进程内） ----------
+    GET("/eve/v1/web/books/off", async () => Response.json({ books: listOff() })),
+    POST("/eve/v1/web/books/off", async (request) => {
+      const b = await readJson<{ slug?: string }>(request);
+      if (!b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
+      const res = shelfOff(b.slug);
+      return Response.json(res, { status: res.ok ? 200 : 404 });
+    }),
+    POST("/eve/v1/web/books/on", async (request) => {
+      const b = await readJson<{ slug?: string }>(request);
+      if (!b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
+      const res = shelfOn(b.slug);
+      return Response.json(res, { status: res.ok ? 200 : 404 });
+    }),
+
     // ---------- 书源库（知识库） ----------
     GET("/eve/v1/web/sites", async (request) => {
       const q = new URL(request.url).searchParams.get("q") || "";
@@ -170,7 +186,12 @@ export default defineChannel({
     }),
     POST("/eve/v1/web/sites", async (request) => {
       try {
-        const body = await readJson<{ name?: string; url?: string; type?: string; note?: string; tags?: unknown }>(request);
+        const body = await readJson<{ id?: string; name?: string; url?: string; type?: string; note?: string; tags?: unknown }>(request);
+        if (body.id) {
+          const site = updateSite(body.id, { name: body.name, url: body.url, type: body.type, note: body.note, tags: body.tags });
+          if (!site) return Response.json({ error: "没有找到这个书源" }, { status: 404 });
+          return Response.json({ ok: true, site });
+        }
         const site = addSite({ ...body, url: body.url || "" });
         return Response.json({ ok: true, site });
       } catch (e) {

@@ -44,6 +44,7 @@
       </div>
       <div class="section-head"><span id="bookCount">书架</span></div>
       <div id="bookList"></div>
+      <div class="shelf-foot" id="shelfOffWrap" hidden></div>
       <div class="empty" id="bookEmpty" hidden>没有找到书</div>
     </section>
 
@@ -114,7 +115,7 @@
   <div class="grabber"></div>
   <div class="sheet-head">
     <button class="nav-btn" id="sheetCancel">取消</button>
-    <strong>添加书源</strong>
+    <strong id="siteSheetTitle">添加书源</strong>
     <button class="nav-btn bold" id="sheetSave">保存</button>
   </div>
   <div class="sheet-body">
@@ -157,6 +158,14 @@
     <div class="section-head"><span>章节</span><span class="hint">点章节直接播放；点「预生成」提前生成音频</span></div>
     <div id="listenChapters" style="padding:0 16px 18px"></div>
   </div>
+</div>
+
+<!-- 已下架的书 -->
+<div class="backdrop" id="offBackdrop"></div>
+<div class="sheet" id="offSheet" role="dialog" aria-label="已下架的书">
+  <div class="grabber"></div>
+  <div class="sheet-head"><button class="nav-btn" id="offClose">关闭</button><strong>已下架的书</strong><span style="width:44px"></span></div>
+  <div class="sheet-body" id="offBody" style="padding:0 16px 18px"></div>
 </div>
 
 <button class="ai-pill" id="aiPill" hidden aria-live="polite"></button>
