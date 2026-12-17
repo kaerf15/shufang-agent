@@ -1,4 +1,4 @@
-// 书房 App 前端资源（iOS 风格单页：书架 / 书源 / 助手）
+// 书房 App 前端资源（iOS 风格单页：书架 / 书源 / 助手）—— 由 scripts/build-ui.mjs 从 ui/ 生成，请勿手改本文件
 export const APP_HTML = String.raw`<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -689,7 +689,17 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   }
   async function toggleMic() {
     if (recording) { try { rec.stop(); } catch (e) { } return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('这个浏览器不支持录音'); return; }
+    if (!window.isSecureContext) {
+      var httpsUrl = 'https://43.156.152.70.sslip.io/books/agent/';
+      if (confirm('语音输入需要 HTTPS 才能用麦克风（当前是 http 不安全地址）。\n\n用安全地址重新打开？\n' + httpsUrl)) {
+        location.href = httpsUrl;
+      }
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      toast('这个浏览器不支持录音，请用 Safari 或 Chrome 最新版打开');
+      return;
+    }
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       var preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'], mime = '';
