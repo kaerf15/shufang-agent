@@ -1261,8 +1261,14 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     }
     if (t === 'content.completed') {
       ctrl.parts[d.partId] = d;
-      if (d.kind === 'text' && d.phase === 'reply' && typeof d.value === 'string' && ctrl.turnsStarted > chat.base) {
-        var pp = firstPending(); if (pp) { pp.liveText = d.value; scheduleLiveRender(); }
+      if (d.kind === 'text' && ctrl.turnsStarted > chat.base) {
+        var pp = firstPending();
+        if (d.phase === 'reply' && typeof d.value === 'string') { if (pp) { pp.liveText = d.value; scheduleLiveRender(); } }
+        else if (d.phase === 'narration') {
+          // 过程性旁白（工具调用前的铺垫话）讲完就收掉，只留正式回答
+          delete ctrl.liveParts[d.partId];
+          if (pp) { var lv = ''; for (var lk in ctrl.liveParts) lv += ctrl.liveParts[lk]; pp.liveText = lv; scheduleLiveRender(); }
+        }
       }
       return;
     }
