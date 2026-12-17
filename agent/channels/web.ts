@@ -32,11 +32,11 @@ const MANIFEST = {
 };
 
 const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
-const CACHE = 'shudan-shell-v1-20261219k';
+const CACHE = 'shudan-shell-v1-20261219l';
 const SHELL = [
   '/books/agent/',
-  '/books/agent/eve/v1/web/app.css?v=20261219k',
-  '/books/agent/eve/v1/web/app.js?v=20261219k',
+  '/books/agent/eve/v1/web/app.css?v=20261219l',
+  '/books/agent/eve/v1/web/app.js?v=20261219l',
   '/books/agent/eve/v1/web/manifest.webmanifest',
   '/books/assets/icons/icon-192.png',
   '/books/assets/icons/icon-512.png',
@@ -96,7 +96,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219k";
+  const v = process.env.APP_VERSION || "20261219l";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
