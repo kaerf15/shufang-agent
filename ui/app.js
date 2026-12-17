@@ -281,12 +281,7 @@
       $$('.ai-suggs button', host).forEach(function (b) { b.onclick = function () { $('#aiTa').value = AI_SUGGS[+b.getAttribute('data-q')]; aiSend(); }; });
     } else {
       var h = '', start = Math.max(0, chat.msgs.length - 40);
-      for (var i = start; i < chat.msgs.length; i++) {
-        var m = chat.msgs[i];
-        if (m.role === 'user') h += '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-        else if (m.pending) h += '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
-        else h += '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
-      }
+      for (var i = start; i < chat.msgs.length; i++) h += msgHtml(chat.msgs[i]);
       host.innerHTML = h;
     }
     host.scrollTop = host.scrollHeight;
@@ -440,14 +435,14 @@
     var end = Math.min(b.toc.length, listenStart + listenLimit);
     for (var i = listenStart; i < end; i++) {
       var ch = chOfToc(b.toc[i]); var c = listenCache[ch];
-      var sub = c ? ('已缓存 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '未缓存';
-      var busy = false, cls = '', btnTxt = '缓存';
+      var sub = c ? ('已预生成 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '未预生成';
+      var busy = false, cls = '', btnTxt = '预生成';
       if (job) {
         var jc = null; for (var j = 0; j < job.chapters.length; j++) if (job.chapters[j].i === i) { jc = job.chapters[j]; break; }
         if (jc) {
           if (jc.state === 'running') { busy = true; btnTxt = '生成中'; sub = '正在生成 ' + jc.done + ' / ' + (jc.chunks || '…') + ' 段'; }
           else if (jc.state === 'pending') { busy = true; btnTxt = '排队中'; sub = '等待生成…'; }
-          else if (jc.state === 'done') { sub = '已生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已缓存'; }
+          else if (jc.state === 'done') { sub = '已预生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已完成'; }
           else if (jc.state === 'error') { sub = '生成失败：' + (jc.error || ''); }
         }
       }
@@ -648,21 +643,17 @@
     flushPara(); closeList();
     return out.join('');
   }
+  function msgHtml(m) {
+    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+    return '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+  }
   function renderChat() {
     var empty = chat.msgs.length === 0;
     $('#chatEmpty').style.display = empty ? '' : 'none';
     if (empty) { $('#msgs').innerHTML = ''; return; }
     var h = '';
-    for (var i = 0; i < chat.msgs.length; i++) {
-      var m = chat.msgs[i];
-      if (m.role === 'user') {
-        h += '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-      } else if (m.pending) {
-        h += '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
-      } else {
-        h += '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
-      }
-    }
+    for (var i = 0; i < chat.msgs.length; i++) h += msgHtml(chat.msgs[i]);
     $('#msgs').innerHTML = h;
     if (typeof renderAi === 'function') renderAi();
   }

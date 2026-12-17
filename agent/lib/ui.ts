@@ -151,7 +151,7 @@ export const APP_HTML = String.raw`<!doctype html>
   <div class="sheet-body" id="listenBody">
     <div class="section-head" style="padding-top:0"><span>音色（单音色朗读用）</span></div>
     <div class="voice-chips" id="voiceChips"></div>
-    <div class="section-head"><span>章节</span><span class="hint">点章节直接播放；点「缓存」提前生成音频</span></div>
+    <div class="section-head"><span>章节</span><span class="hint">点章节直接播放；点「预生成」提前生成音频</span></div>
     <div id="listenChapters" style="padding:0 16px 18px"></div>
   </div>
 </div>
@@ -442,6 +442,15 @@ svg{display:block}
 .tip[hidden]{display:none}
 .tip button{flex:none;border:none;background:transparent;color:var(--label2);font-size:13px;padding:0 2px}
 .rd-fabs button svg{display:block}
+
+/* 宽屏（平板/桌面）：内容居中收窄，避免被拉满整屏 */
+@media (min-width:700px){
+  #tab-shelf > *, #tab-sources > * { max-width:680px; margin-left:auto; margin-right:auto; }
+  .page-body > * { max-width:680px; margin-left:auto; margin-right:auto; }
+  .compose-row { max-width:664px; margin:0 auto; }
+  .ttsbar { left:50%; right:auto; transform:translateX(-50%); width:640px; }
+  .rd-fabs { right:calc(50% - 340px + 16px); }
+}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -727,12 +736,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       $$('.ai-suggs button', host).forEach(function (b) { b.onclick = function () { $('#aiTa').value = AI_SUGGS[+b.getAttribute('data-q')]; aiSend(); }; });
     } else {
       var h = '', start = Math.max(0, chat.msgs.length - 40);
-      for (var i = start; i < chat.msgs.length; i++) {
-        var m = chat.msgs[i];
-        if (m.role === 'user') h += '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-        else if (m.pending) h += '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
-        else h += '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
-      }
+      for (var i = start; i < chat.msgs.length; i++) h += msgHtml(chat.msgs[i]);
       host.innerHTML = h;
     }
     host.scrollTop = host.scrollHeight;
@@ -886,14 +890,14 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var end = Math.min(b.toc.length, listenStart + listenLimit);
     for (var i = listenStart; i < end; i++) {
       var ch = chOfToc(b.toc[i]); var c = listenCache[ch];
-      var sub = c ? ('已缓存 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '未缓存';
-      var busy = false, cls = '', btnTxt = '缓存';
+      var sub = c ? ('已预生成 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '未预生成';
+      var busy = false, cls = '', btnTxt = '预生成';
       if (job) {
         var jc = null; for (var j = 0; j < job.chapters.length; j++) if (job.chapters[j].i === i) { jc = job.chapters[j]; break; }
         if (jc) {
           if (jc.state === 'running') { busy = true; btnTxt = '生成中'; sub = '正在生成 ' + jc.done + ' / ' + (jc.chunks || '…') + ' 段'; }
           else if (jc.state === 'pending') { busy = true; btnTxt = '排队中'; sub = '等待生成…'; }
-          else if (jc.state === 'done') { sub = '已生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已缓存'; }
+          else if (jc.state === 'done') { sub = '已预生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已完成'; }
           else if (jc.state === 'error') { sub = '生成失败：' + (jc.error || ''); }
         }
       }
@@ -1094,21 +1098,17 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     flushPara(); closeList();
     return out.join('');
   }
+  function msgHtml(m) {
+    if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    if (m.pending) return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+    return '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+  }
   function renderChat() {
     var empty = chat.msgs.length === 0;
     $('#chatEmpty').style.display = empty ? '' : 'none';
     if (empty) { $('#msgs').innerHTML = ''; return; }
     var h = '';
-    for (var i = 0; i < chat.msgs.length; i++) {
-      var m = chat.msgs[i];
-      if (m.role === 'user') {
-        h += '<div class="msg out"><div class="bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-      } else if (m.pending) {
-        h += '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
-      } else {
-        h += '<div class="msg in"><div class="bubble">' + (m.content ? md(m.content) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
-      }
-    }
+    for (var i = 0; i < chat.msgs.length; i++) h += msgHtml(chat.msgs[i]);
     $('#msgs').innerHTML = h;
     if (typeof renderAi === 'function') renderAi();
   }

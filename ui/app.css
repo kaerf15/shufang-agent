@@ -278,3 +278,12 @@ svg{display:block}
 .tip[hidden]{display:none}
 .tip button{flex:none;border:none;background:transparent;color:var(--label2);font-size:13px;padding:0 2px}
 .rd-fabs button svg{display:block}
+
+/* 宽屏（平板/桌面）：内容居中收窄，避免被拉满整屏 */
+@media (min-width:700px){
+  #tab-shelf > *, #tab-sources > * { max-width:680px; margin-left:auto; margin-right:auto; }
+  .page-body > * { max-width:680px; margin-left:auto; margin-right:auto; }
+  .compose-row { max-width:664px; margin:0 auto; }
+  .ttsbar { left:50%; right:auto; transform:translateX(-50%); width:640px; }
+  .rd-fabs { right:calc(50% - 340px + 16px); }
+}
