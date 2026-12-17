@@ -1,4 +1,6 @@
-import { defineChannel, GET, POST } from "eve/channels";
+import { defineChannel, DELETE, GET, POST } from "eve/channels";
+import { bookStats, getBooks } from "../lib/library";
+import { addSite, removeSite, searchSites } from "../lib/sites";
 
 const HTML = String.raw`<!doctype html>
 <html lang="zh-CN"><head>
@@ -58,7 +60,7 @@ textarea::placeholder{color:var(--sub)}
 <header>
   <div class="logo">书</div>
   <div class="htext"><h1>书房助手</h1><p>DeepSeek Flash · 问书 / 书单 / 找书</p></div>
-  <button class="newbtn" id="newchat">新对话</button>
+  <a class="newbtn" style="text-decoration:none" href="shelf">书架</a><a class="newbtn" style="text-decoration:none" href="sites">书源</a><button class="newbtn" id="newchat">新对话</button>
 </header>
 <main id="chat"></main>
 <footer>
@@ -265,14 +267,184 @@ textarea::placeholder{color:var(--sub)}
   }
   micBtn.onclick=toggleMic;
   render();
+  (function(){ var q=new URLSearchParams(location.search).get("ask"); if(q){ setTimeout(function(){ send(q) }, 500) } })();
 })();
 </script>
 </body></html>`;
+
+const SHELF_HTML = String.raw`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f1e6"><title>书架 · 书房助手</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f7f1e6;color:#2b2520;font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;padding-bottom:40px}
+@media(prefers-color-scheme:dark){body{background:#17130f;color:#f0e7da}.card,.row,.site{background:#221c16;border-color:#3a3025}.muted{color:#a39383!important}.inp{background:#221c16;color:#f0e7da;border-color:#3a3025}}
+header{display:flex;align-items:center;gap:10px;padding:16px 14px 10px;position:sticky;top:0;background:rgba(247,241,230,.92);backdrop-filter:blur(8px);z-index:3}
+@media(prefers-color-scheme:dark){header{background:rgba(23,19,15,.92)}}
+header a.back{color:#8d3b2c;text-decoration:none;font-size:14px;border:1px solid #e7dccb;border-radius:999px;padding:5px 10px}
+h1{font-size:19px;margin:0;font-family:"Songti SC","Noto Serif SC",serif}
+.count{color:#8a7d6f;font-size:12px;margin-left:auto}
+main{padding:6px 12px}
+.search{width:100%;padding:10px 14px;border-radius:999px;border:1px solid #e7dccb;background:#fffdf8;font-size:15px;color:inherit;outline:none;margin:4px 0 10px}
+.row{display:flex;align-items:stretch;gap:8px;background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;margin:8px 0;padding:10px;box-shadow:0 4px 14px rgba(80,50,20,.05)}
+.row a.book{flex:1;display:flex;gap:10px;min-width:0;text-decoration:none;color:inherit}
+.cover{flex:none;width:52px;height:72px;border-radius:8px;background:linear-gradient(145deg,var(--g1,#8d3b2c),var(--g2,#c56a52));color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Songti SC",serif;font-weight:700;font-size:18px;writing-mode:vertical-rl;letter-spacing:2px;overflow:hidden;padding:4px}
+.meta{min-width:0;flex:1}
+.meta h2{margin:0;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.au{margin:2px 0;font-size:12px;color:#8d3b2c}
+.ds{margin:2px 0 0;font-size:12px;color:#8a7d6f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+a.ask{flex:none;align-self:center;font-size:12px;color:#fff;background:#8d3b2c;text-decoration:none;padding:6px 9px;border-radius:999px;white-space:nowrap}
+.addbox{background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;padding:12px;margin:8px 0 12px;display:none}
+.addbox.on{display:block}
+.addbox h3{margin:0 0 8px;font-size:15px}
+.inp{width:100%;padding:9px 11px;border-radius:10px;border:1px solid #e7dccb;background:#fffdf8;font-size:15px;color:inherit;outline:none;margin-bottom:8px}
+textarea.inp{min-height:64px;resize:vertical}
+.addrow{display:flex;gap:8px}
+.btn{border:none;border-radius:10px;padding:9px 14px;font-size:15px;background:#8d3b2c;color:#fff}
+.btn.ghost{background:transparent;color:#8d3b2c;border:1px solid #e7dccb}
+.site{background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;padding:12px;margin:8px 0;box-shadow:0 4px 14px rgba(80,50,20,.05)}
+.site h2{margin:0 0 2px;font-size:16px}
+.site h2 a{color:inherit;text-decoration:none}
+.site .url{font-size:12px;color:#8d3b2c;word-break:break-all;text-decoration:none}
+.site .note{font-size:13.5px;margin:6px 0 4px;color:#4b4138}
+.site .tags span{display:inline-block;font-size:11px;color:#8a7d6f;border:1px solid #e7dccb;border-radius:999px;padding:1px 8px;margin:2px 4px 0 0}
+.site .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:#8a7d6f}
+.site .del{border:none;background:transparent;color:#b44;font-size:12px}
+.empty{text-align:center;color:#8a7d6f;padding:30px 10px;font-size:13px}
+</style></head><body>
+<header><a class="back" href="./">← 助手</a><h1>书架</h1><span class="count" id="count"></span></header>
+<main><input class="search" id="q" placeholder="搜书名 / 作者"><div id="list"><p class="empty">加载中…</p></div></main>
+<script>
+(function(){
+  var books=[]; var q=document.getElementById('q'); var list=document.getElementById('list'); var count=document.getElementById('count');
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+  function render(){
+    var kw=(q.value||'').trim().toLowerCase();
+    var arr=books.filter(function(b){ return !kw || (b.title+' '+b.author).toLowerCase().indexOf(kw)>=0 });
+    count.textContent=arr.length+' / '+books.length+' 本';
+    if(!arr.length){ list.innerHTML='<p class="empty">没有匹配的书</p>'; return }
+    var h='';
+    for(var i=0;i<arr.length;i++){
+      var b=arr[i];
+      var ask='../?ask='+encodeURIComponent('介绍一下《'+b.title+'》，讲讲主要剧情和看点');
+      h+='<div class="row"><a class="book" href="../'+encodeURIComponent(b.slug)+'/index.html"><div class="cover" style="--g1:'+esc(b.g1)+';--g2:'+esc(b.g2)+'"><span>'+esc(b.title.slice(0,4))+'</span></div><div class="meta"><h2>'+esc(b.title)+'</h2><p class="au">'+esc(b.author)+' · '+b.chapters+' 节 · '+b.wan+' 万字 · '+esc(b.status)+'</p><p class="ds">'+esc(b.desc)+'</p></div></a><a class="ask" href="'+ask+'">问AI</a></div>';
+    }
+    list.innerHTML=h;
+  }
+  fetch('eve/v1/web/books').then(function(r){return r.json()}).then(function(d){ books=d.books||[]; render() }).catch(function(e){ list.innerHTML='<p class="empty">加载失败：'+esc(e.message)+'</p>' });
+  q.addEventListener('input',render);
+})();
+</script></body></html>`;
+
+const SITES_HTML = String.raw`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f1e6"><title>书源库 · 书房助手</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f7f1e6;color:#2b2520;font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;padding-bottom:40px}
+@media(prefers-color-scheme:dark){body{background:#17130f;color:#f0e7da}.card,.row,.site{background:#221c16;border-color:#3a3025}.muted{color:#a39383!important}.inp{background:#221c16;color:#f0e7da;border-color:#3a3025}}
+header{display:flex;align-items:center;gap:10px;padding:16px 14px 10px;position:sticky;top:0;background:rgba(247,241,230,.92);backdrop-filter:blur(8px);z-index:3}
+@media(prefers-color-scheme:dark){header{background:rgba(23,19,15,.92)}}
+header a.back{color:#8d3b2c;text-decoration:none;font-size:14px;border:1px solid #e7dccb;border-radius:999px;padding:5px 10px}
+h1{font-size:19px;margin:0;font-family:"Songti SC","Noto Serif SC",serif}
+.count{color:#8a7d6f;font-size:12px;margin-left:auto}
+main{padding:6px 12px}
+.search{width:100%;padding:10px 14px;border-radius:999px;border:1px solid #e7dccb;background:#fffdf8;font-size:15px;color:inherit;outline:none;margin:4px 0 10px}
+.row{display:flex;align-items:stretch;gap:8px;background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;margin:8px 0;padding:10px;box-shadow:0 4px 14px rgba(80,50,20,.05)}
+.row a.book{flex:1;display:flex;gap:10px;min-width:0;text-decoration:none;color:inherit}
+.cover{flex:none;width:52px;height:72px;border-radius:8px;background:linear-gradient(145deg,var(--g1,#8d3b2c),var(--g2,#c56a52));color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Songti SC",serif;font-weight:700;font-size:18px;writing-mode:vertical-rl;letter-spacing:2px;overflow:hidden;padding:4px}
+.meta{min-width:0;flex:1}
+.meta h2{margin:0;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.au{margin:2px 0;font-size:12px;color:#8d3b2c}
+.ds{margin:2px 0 0;font-size:12px;color:#8a7d6f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+a.ask{flex:none;align-self:center;font-size:12px;color:#fff;background:#8d3b2c;text-decoration:none;padding:6px 9px;border-radius:999px;white-space:nowrap}
+.addbox{background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;padding:12px;margin:8px 0 12px;display:none}
+.addbox.on{display:block}
+.addbox h3{margin:0 0 8px;font-size:15px}
+.inp{width:100%;padding:9px 11px;border-radius:10px;border:1px solid #e7dccb;background:#fffdf8;font-size:15px;color:inherit;outline:none;margin-bottom:8px}
+textarea.inp{min-height:64px;resize:vertical}
+.addrow{display:flex;gap:8px}
+.btn{border:none;border-radius:10px;padding:9px 14px;font-size:15px;background:#8d3b2c;color:#fff}
+.btn.ghost{background:transparent;color:#8d3b2c;border:1px solid #e7dccb}
+.site{background:#fffdf8;border:1px solid #e7dccb;border-radius:14px;padding:12px;margin:8px 0;box-shadow:0 4px 14px rgba(80,50,20,.05)}
+.site h2{margin:0 0 2px;font-size:16px}
+.site h2 a{color:inherit;text-decoration:none}
+.site .url{font-size:12px;color:#8d3b2c;word-break:break-all;text-decoration:none}
+.site .note{font-size:13.5px;margin:6px 0 4px;color:#4b4138}
+.site .tags span{display:inline-block;font-size:11px;color:#8a7d6f;border:1px solid #e7dccb;border-radius:999px;padding:1px 8px;margin:2px 4px 0 0}
+.site .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:#8a7d6f}
+.site .del{border:none;background:transparent;color:#b44;font-size:12px}
+.empty{text-align:center;color:#8a7d6f;padding:30px 10px;font-size:13px}
+</style></head><body>
+<header><a class="back" href="./">← 助手</a><h1>书源库</h1><span class="count" id="count"></span></header>
+<main>
+  <input class="search" id="q" placeholder="搜站名 / 标签 / 备注">
+  <div class="addrow" style="margin-bottom:8px"><button class="btn" id="toggleAdd">＋ 记一个网站</button><span class="muted" style="font-size:12px;color:#8a7d6f;align-self:center">收藏后随时翻，AI 也查得到</span></div>
+  <div class="addbox" id="addbox">
+    <h3>添加书源</h3>
+    <input class="inp" id="f-name" placeholder="站名，如：某某书屋">
+    <input class="inp" id="f-url" placeholder="网址 https://…" inputmode="url">
+    <input class="inp" id="f-type" placeholder="类型：原创 / 转载 / 聚合 / 付费 / 论坛">
+    <input class="inp" id="f-tags" placeholder="标签，逗号分隔，如：全本, 手机友好">
+    <textarea class="inp" id="f-note" placeholder="备注：里面有什么、质量如何、有没有坑"></textarea>
+    <div class="addrow"><button class="btn" id="saveSite">保存</button><button class="btn ghost" id="cancelAdd">取消</button></div>
+  </div>
+  <div id="list"><p class="empty">加载中…</p></div>
+</main>
+<script>
+(function(){
+  var sites=[]; var q=document.getElementById('q'); var list=document.getElementById('list'); var count=document.getElementById('count'); var addbox=document.getElementById('addbox');
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+  function render(){
+    var kw=(q.value||'').trim().toLowerCase();
+    var arr=sites.filter(function(s){ return !kw || (s.name+' '+(s.type||'')+' '+(s.note||'')+' '+(s.tags||[]).join(' ')+' '+s.url).toLowerCase().indexOf(kw)>=0 });
+    count.textContent=arr.length+' / '+sites.length+' 个';
+    if(!arr.length){ list.innerHTML='<p class="empty">还没有记录网站，点上面「＋ 记一个网站」或直接跟助手说「把这个站记下来」</p>'; return }
+    var h='';
+    for(var i=0;i<arr.length;i++){
+      var s=arr[i]; var tags=(s.tags||[]).map(function(t){return '<span>'+esc(t)+'</span>'}).join('');
+      var date=(s.addedAt||'').slice(0,10);
+      h+='<div class="site"><h2><a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.name)+' ↗</a></h2><a class="url" href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a>'+(s.type?'<div class="tags" style="margin-top:4px"><span>'+esc(s.type)+'</span></div>':'')+'<p class="note">'+esc(s.note||'')+'</p><div class="tags">'+tags+'</div><div class="foot"><span>记录于 '+esc(date)+'</span><button class="del" data-id="'+esc(s.id)+'">删除</button></div></div>';
+    }
+    list.innerHTML=h;
+    Array.prototype.forEach.call(list.querySelectorAll('.del'),function(b){ b.onclick=function(){ var id=b.getAttribute('data-id'); if(!confirm('删除这个书源？')) return; fetch('eve/v1/web/sites/'+encodeURIComponent(id),{method:'DELETE'}).then(function(){return load()}) } });
+  }
+  function load(){ return fetch('eve/v1/web/sites').then(function(r){return r.json()}).then(function(d){ sites=d.sites||[]; render() }).catch(function(e){ list.innerHTML='<p class="empty">加载失败：'+esc(e.message)+'</p>' }) }
+  document.getElementById('toggleAdd').onclick=function(){ addbox.classList.add('on'); addbox.scrollIntoView({behavior:'smooth',block:'center'}) };
+  document.getElementById('cancelAdd').onclick=function(){ addbox.classList.remove('on') };
+  document.getElementById('saveSite').onclick=function(){
+    var name=document.getElementById('f-name').value.trim(); var url=document.getElementById('f-url').value.trim();
+    if(!url){ alert('网址要填'); return }
+    fetch('eve/v1/web/sites',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,url:url,type:document.getElementById('f-type').value.trim(),tags:document.getElementById('f-tags').value.trim(),note:document.getElementById('f-note').value.trim()})}).then(function(r){return r.json()}).then(function(d){ if(d.error){ alert(d.error); return } addbox.classList.remove('on'); ['f-name','f-url','f-type','f-tags','f-note'].forEach(function(id){document.getElementById(id).value=''}); load() });
+  };
+  q.addEventListener('input',render);
+  load();
+})();
+</script></body></html>`;
 
 export default defineChannel({
   routes: [
     GET("/eve/v1/web/app", async () => new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })),
     GET("/eve/v1/web/health", async () => Response.json({ ok: true, app: "shufang-agent-web" })),
+    GET("/shelf", async () => new Response(SHELF_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })),
+    GET("/sites", async () => new Response(SITES_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } })),
+    GET("/eve/v1/web/books", async () => {
+      const all = getBooks();
+      const books = all.map((b) => ({ ...bookStats(b), g1: (b as { g1?: string }).g1 || "#8d3b2c", g2: (b as { g2?: string }).g2 || "#c56a52" }));
+      return Response.json({ count: books.length, books });
+    }),
+    GET("/eve/v1/web/sites", async (request) => {
+      const q = new URL(request.url).searchParams.get("q") || "";
+      const sites = searchSites(q);
+      return Response.json({ count: sites.length, sites });
+    }),
+    POST("/eve/v1/web/sites", async (request) => {
+      try {
+        const body = (await request.json()) as { name?: string; url?: string; type?: string; note?: string; tags?: unknown };
+        const site = addSite({ ...body, url: body.url || "" });
+        return Response.json({ ok: true, site });
+      } catch (e) {
+        return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });
+      }
+    }),
+    DELETE("/eve/v1/web/sites/:id", async (_request, { params }) => {
+      const ok = removeSite(params.id);
+      return Response.json({ ok }, { status: ok ? 200 : 404 });
+    }),
     POST("/eve/v1/web/asr", async (request) => {
       const key = process.env.DEEPSEEK_API_KEY;
       if (!key) return Response.json({ error: "DEEPSEEK_API_KEY missing" }, { status: 500 });

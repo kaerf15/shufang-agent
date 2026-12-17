@@ -1,0 +1,189 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { randomBytes } from "node:crypto";
+
+export type Site = {
+  id: string;
+  name: string;
+  url: string;
+  type?: string;
+  note?: string;
+  tags?: string[];
+  addedAt?: string;
+};
+
+const SITES_FILE = process.env.SITES_FILE || join(process.cwd(), "data", "sites.json");
+
+const SEED: Site[] = [
+  {
+    id: "cool18",
+    name: "禁忌书屋（酷18）",
+    url: "https://www.cool18.com/bbs4/index.php",
+    type: "论坛 / 原创连载",
+    note: "留园网 6park 关闭后的现址。原创与转载混发，雨夜独醉、仙母种情录、我的宗主母亲等首发/汇总都在这里；还有「书库藏文」约 1480 部老文合集，以及大量网友补全的完结版。",
+    tags: ["原创", "连载", "书库", "合集"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "xbookcn",
+    name: "中文成人文学网（xbookcn）",
+    url: "https://xbookcn.org/",
+    type: "聚合 / 搬运",
+    note: "搬运站，但章节排得干净、整本合并好（皇朝秘史 85 章、江山风月剑 40 章、妈妈又生气了 147 章、予母情书 65 章都从这里取的底本）。搜作者的命中率高，适合补全。",
+    tags: ["聚合", "全本", "手机友好"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "pixiv",
+    name: "pixiv 小说（雨夜独醉专栏）",
+    url: "https://www.pixiv.net/users/114198208/novels",
+    type: "原创 / 作者专栏",
+    note: "雨夜独醉的 pixiv 作者页，34 部系列。免费帖常只放前几章，后续章节导流到 Fansky 付费；《册母为后》《册母为后2 乱云再起》《苍穹汗国》《女神美母收藏系统》等在此连载。",
+    tags: ["原创", "作者专栏", "R-18"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "fansky",
+    name: "Fansky · 雨夜独醉的书屋",
+    url: "https://www.fansky.net/yydz1988",
+    type: "付费 / 作者订阅",
+    note: "雨夜独醉完整版与收费章节的官方购买处。《苍穹汗国：九子夺母》合集 12 件 ¥240（单买 ¥351）。作者注明 TXT 带水印、外泄会拉黑。",
+    tags: ["付费", "完整版"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "sis001",
+    name: "第一会所 SIS001",
+    url: "https://www.sis001.com/",
+    type: "论坛 / 首发",
+    note: "很多老牌成人小说的首发地：白奉羽《妈妈又生气了》2022-12-18 首发于此，寒青上人《皇朝秘史》全本帖也在。需要账号，部分版块要登录。",
+    tags: ["论坛", "首发", "老文"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "boudoir",
+    name: "刘备书局（boudoir.press）",
+    url: "https://boudoir.press/",
+    type: "聚合 / 在线阅读",
+    note: "收录约 23 万篇，分类齐全（都市/玄幻/伦理/红绿/古风…）。《皇朝秘史》标 84 节 112.5 万字「整理重发」。",
+    tags: ["聚合", "全本"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "bz111",
+    name: "123小说网（bz111 系）",
+    url: "https://www.bz9999999999.com/",
+    type: "转载 / 旧文",
+    note: "旧文多，但挂 Cloudflare 人机验证，正文有随机缺字（防盗）。《苍穹汗国》只有序章+1-4 章，而且缺字，不如 pixiv 原帖。",
+    tags: ["转载", "旧文", "需验证"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+  {
+    id: "8xsk",
+    name: "八叉书库",
+    url: "https://8xsk.com/",
+    type: "转载",
+    note: "有年龄确认页，书籍不少（《苍穹汗国》同人改写版 1-5 章），文本多为改写稿，参考价值一般。",
+    tags: ["转载"],
+    addedAt: "2026-12-17T15:00:00.000Z",
+  },
+];
+
+function ensureFile(): void {
+  try {
+    if (!existsSync(SITES_FILE)) {
+      mkdirSync(dirname(SITES_FILE), { recursive: true });
+      writeFileSync(SITES_FILE, JSON.stringify(SEED, null, 1), "utf8");
+    }
+  } catch {
+    /* ignore: read-only fs, fall back to seed */
+  }
+}
+
+export function loadSites(): Site[] {
+  ensureFile();
+  try {
+    const data = JSON.parse(readFileSync(SITES_FILE, "utf8")) as Site[];
+    if (Array.isArray(data)) return data;
+  } catch {
+    /* ignore */
+  }
+  return SEED;
+}
+
+function saveSites(sites: Site[]): void {
+  try {
+    mkdirSync(dirname(SITES_FILE), { recursive: true });
+    writeFileSync(SITES_FILE, JSON.stringify(sites, null, 1), "utf8");
+  } catch {
+    /* ignore write failure */
+  }
+}
+
+function cleanTags(input: unknown): string[] {
+  if (Array.isArray(input)) return input.map((s) => String(s).trim()).filter(Boolean).slice(0, 8);
+  if (typeof input === "string")
+    return input
+      .split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+  return [];
+}
+
+function normalizeUrl(u: string): string {
+  const t = u.trim();
+  if (!t) return t;
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+export function addSite(input: { name?: string; url: string; type?: string; note?: string; tags?: unknown }): Site {
+  const sites = loadSites();
+  const url = normalizeUrl(String(input.url || ""));
+  if (!url) throw new Error("url is required");
+  const existing = sites.find((s) => s.url === url);
+  if (existing) {
+    if (input.note) existing.note = String(input.note).slice(0, 600);
+    if (input.type) existing.type = String(input.type).slice(0, 40);
+    if (input.tags) existing.tags = cleanTags(input.tags);
+    saveSites(sites);
+    return existing;
+  }
+  let host = url;
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    /* keep url */
+  }
+  const site: Site = {
+    id: randomBytes(4).toString("hex"),
+    name: String(input.name || host).trim().slice(0, 60) || host,
+    url,
+    type: String(input.type || "").trim().slice(0, 40),
+    note: String(input.note || "").trim().slice(0, 600),
+    tags: cleanTags(input.tags),
+    addedAt: new Date().toISOString(),
+  };
+  sites.unshift(site);
+  saveSites(sites);
+  return site;
+}
+
+export function removeSite(id: string): boolean {
+  const sites = loadSites();
+  const next = sites.filter((s) => s.id !== id);
+  if (next.length === sites.length) return false;
+  saveSites(next);
+  return true;
+}
+
+export function searchSites(query?: string): Site[] {
+  const sites = loadSites();
+  const q = (query || "").trim().toLowerCase();
+  if (!q) return sites;
+  const terms = q.split(/\s+/).filter(Boolean);
+  return sites.filter((s) => {
+    const hay = `${s.name} ${s.url} ${s.type || ""} ${s.note || ""} ${(s.tags || []).join(" ")}`.toLowerCase();
+    return terms.some((t) => hay.includes(t));
+  });
+}
