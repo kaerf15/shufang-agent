@@ -90,7 +90,7 @@
   <header class="nav">
     <div class="nav-side left"><button class="nav-btn" id="pageBack">‹ 书架</button></div>
     <div class="nav-title" id="pageTitle"></div>
-    <div class="nav-side right"><button class="nav-btn" id="pageFs" hidden>Aa</button></div>
+    <div class="nav-side right"><button class="nav-btn" id="pageToc" hidden>目录</button><button class="nav-btn" id="pageFs" hidden>Aa</button></div>
   </header>
   <div class="page-body" id="pageBody"></div>
 </div>
@@ -115,6 +115,23 @@
       <label class="field col"><span>备注</span><textarea id="fNote" rows="3" placeholder="里面有什么书、质量如何、有没有坑"></textarea></label>
     </div>
   </div>
+</div>
+<!-- 阅读时目录抽屉 -->
+<div class="backdrop" id="tocBackdrop"></div>
+<div class="sheet" id="tocSheet" role="dialog" aria-label="目录">
+  <div class="grabber"></div>
+  <div class="sheet-head"><button class="nav-btn" id="tocSheetClose">关闭</button><strong id="tocSheetTitle">目录</strong><span style="width:44px"></span></div>
+  <div style="padding:0 16px 8px"><div class="searchbar" style="margin:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="tocSheetSearch" placeholder="搜索章节" autocomplete="off"></div></div>
+  <div class="sheet-body" id="tocSheetBody" style="padding:0 16px 18px"></div>
+</div>
+
+<!-- 阅读时问 AI 抽屉 -->
+<div class="backdrop" id="aiBackdrop"></div>
+<div class="sheet ai-sheet" id="aiSheet" role="dialog" aria-label="问 AI">
+  <div class="grabber"></div>
+  <div class="sheet-head"><button class="nav-btn" id="aiClose">关闭</button><strong>问 AI 助手</strong><span style="width:44px"></span></div>
+  <div class="ai-msgs" id="aiMsgs"></div>
+  <div class="ai-composer"><textarea id="aiTa" rows="1" placeholder="问这本书、这一章…"></textarea><button id="aiSend" class="round-btn send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button></div>
 </div>
 <div class="toast" id="toast"></div>
 <script src="eve/v1/web/app.js"></script>
