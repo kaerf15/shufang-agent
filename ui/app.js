@@ -646,7 +646,7 @@
     flushPara(); closeList();
     return out.join('');
   }
-  function escRe(t) { return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function escRe(t) { var o = ''; for (var i = 0; i < t.length; i++) { var c = t.charAt(i); o += '\\^$.*+?()[]{}|'.indexOf(c) >= 0 ? ('\\' + c) : c; } return o; }
   var _titleRe = null, _titleSig = '';
   function titleRe() {
     var sig = shelf.books.map(function (b) { return b.slug + ':' + b.title; }).join('|');
