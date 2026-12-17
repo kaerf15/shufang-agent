@@ -872,6 +872,11 @@
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
   loadBooks(); loadSites();
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('eve/v1/web/sw.js', { scope: '/books/agent/' }).catch(function () { /* SW 不可用不影响使用 */ });
+    });
+  }
   var ask = new URLSearchParams(location.search).get('ask');
   if (ask) {
     try { history.replaceState(null, '', location.pathname + '#assistant'); } catch (e) { }

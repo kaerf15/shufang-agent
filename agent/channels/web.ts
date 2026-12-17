@@ -4,12 +4,75 @@ import { addSite, removeSite, searchSites } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
 
+
+const MANIFEST = {
+  name: "书架",
+  short_name: "书架",
+  description: "个人书架 · 看书、听书、问 AI",
+  lang: "zh-CN",
+  dir: "ltr",
+  start_url: "/books/agent/",
+  scope: "/books/agent/",
+  display: "standalone",
+  display_override: ["standalone", "minimal-ui"],
+  orientation: "portrait",
+  background_color: "#f2f2f7",
+  theme_color: "#f2f2f7",
+  icons: [
+    { src: "/books/assets/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/books/assets/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/books/assets/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+};
+
+const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
+const CACHE = 'shudan-shell-v1-20261219a';
+const SHELL = [
+  '/books/agent/',
+  '/books/agent/eve/v1/web/app.css?v=20261219a',
+  '/books/agent/eve/v1/web/app.js?v=20261219a',
+  '/books/agent/eve/v1/web/manifest.webmanifest',
+  '/books/assets/icons/icon-192.png',
+  '/books/assets/icons/icon-512.png',
+  '/books/assets/icons/apple-touch-icon.png',
+  '/books/assets/icons/favicon.png'
+];
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
+});
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var u = new URL(req.url);
+  if (u.origin !== location.origin) return;
+  // 动态接口 / API 不缓存
+  if (u.pathname.indexOf('/eve/v1/') >= 0 && u.pathname.indexOf('/eve/v1/web/app') < 0) return;
+  if (u.pathname.indexOf('/books/api/') === 0) return;
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).catch(function () { return caches.match('/books/agent/'); }));
+    return;
+  }
+  if (u.pathname.indexOf('/eve/v1/web/app.js') >= 0 || u.pathname.indexOf('/eve/v1/web/app.css') >= 0 || u.pathname.indexOf('/eve/v1/web/manifest') >= 0 || u.pathname.indexOf('/books/assets/icons/') === 0) {
+    e.respondWith(caches.match(req).then(function (hit) {
+      if (hit) return hit;
+      return fetch(req).then(function (res) {
+        if (res && res.ok) { var cp = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, cp); }); }
+        return res;
+      });
+    }));
+  }
+});
+`;
+
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
 const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261218a";
+  const v = process.env.APP_VERSION || "20261219a";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -28,6 +91,8 @@ export default defineChannel({
     GET("/eve/v1/web/app.css", async () => new Response(versioned().css, { headers: { "content-type": "text/css; charset=utf-8", ...TEXT_HEADERS } })),
     GET("/eve/v1/web/app.js", async () => new Response(versioned().js, { headers: { "content-type": "text/javascript; charset=utf-8", ...TEXT_HEADERS } })),
     GET("/eve/v1/web/health", async () => Response.json({ ok: true, app: "shufang-agent-web", ui: "ios-spa" })),
+    GET("/eve/v1/web/manifest.webmanifest", async () => new Response(JSON.stringify(MANIFEST), { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store" } })),
+    GET("/eve/v1/web/sw.js", async () => new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } })),
 
     // ---------- 旧地址跳转到单页对应标签 ----------
     GET("/shelf", async () => new Response(null, { status: 302, headers: { location: "/books/agent/#shelf" } })),

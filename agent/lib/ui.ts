@@ -7,8 +7,13 @@ export const APP_HTML = String.raw`<!doctype html>
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="书架">
 <title>书架</title>
+<link rel="manifest" href="eve/v1/web/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/books/assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/books/assets/icons/favicon.png">
 <link rel="stylesheet" href="eve/v1/web/app.css">
 </head>
 <body>
@@ -1334,6 +1339,11 @@ export const APP_JS = String.raw`/* 书房 App · 单页前端（书架 / 书源
   /* ================= 启动 ================= */
   renderSuggest(); renderChat(); updateSendBtn();
   loadBooks(); loadSites();
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('eve/v1/web/sw.js', { scope: '/books/agent/' }).catch(function () { /* SW 不可用不影响使用 */ });
+    });
+  }
   var ask = new URLSearchParams(location.search).get('ask');
   if (ask) {
     try { history.replaceState(null, '', location.pathname + '#assistant'); } catch (e) { }
