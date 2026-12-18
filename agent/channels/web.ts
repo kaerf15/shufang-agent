@@ -97,7 +97,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219w";
+  const v = process.env.APP_VERSION || "20261219x";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -127,7 +127,7 @@ export default defineChannel({
     GET("/eve/v1/web/app.js", async (request) => { const ver = versioned(); const imm = !!request && typeof request.url === "string" && request.url.indexOf("v=" + ver.v) >= 0; return new Response(ver.js, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": imm ? "public, max-age=31536000, immutable" : "no-cache" } }); }),
     GET("/eve/v1/web/health", async () => Response.json({ ok: true, app: "shufang-agent-web", ui: "ios-spa" })),
     GET("/eve/v1/web/manifest.webmanifest", async () => new Response(JSON.stringify(MANIFEST), { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store" } })),
-    GET("/eve/v1/web/sw.js", async () => new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "service-worker-allowed": "/books/agent/" } })),
+    GET("/eve/v1/web/sw.js", async () => new Response(SW_JS.replace(/20261219t/g, versioned().v), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "service-worker-allowed": "/books/agent/" } })),
 
     // ---------- 旧地址跳转到单页对应标签 ----------
     GET("/shelf", async () => new Response(null, { status: 302, headers: { location: "/books/agent/#shelf" } })),
