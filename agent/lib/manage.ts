@@ -139,7 +139,8 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     const paras = Array.isArray(a.paragraphs) && a.paragraphs.length ? a.paragraphs : splitParagraphs(String(a.text || ""));
     if (!paras.length) return { ok: false, error: "addChapter needs paragraphs/text (新增章节必须有正文)" };
     const n = b.chapters.length;
-    const at = typeof a.afterIndex === "number" ? Math.max(-1, Math.min(n - 1, a.afterIndex)) : n - 1;
+    // afterIndex 省略或 -1 = 追加到末尾；0..n-1 = 插到该章之后
+    const at = typeof a.afterIndex === "number" && a.afterIndex >= 0 ? Math.min(n - 1, a.afterIndex) : n - 1;
     const idx = at + 1;
     // 新章节用当前时间戳生成不冲突的文件名
     let f = String(idx).padStart(4, "0") + ".html";
