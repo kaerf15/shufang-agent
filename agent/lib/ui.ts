@@ -561,6 +561,24 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .bigbtn.ghost{border:.5px solid var(--sep)}
 .backdrop{transition:opacity .22s var(--ease)}
 @media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
+
+/* ===== 执行时间线 & 思考耗时 ===== */
+.think.act{background:transparent;border:.5px solid var(--sep);border-radius:11px;margin:0 0 6px 2px;max-width:86%}
+.think.act summary{padding:4px 10px;font-size:12px;color:var(--label2)}
+.think.act .think-ic{color:var(--label2)}
+.tl-body{padding:2px 10px 8px 12px}
+.tl-item{display:flex;align-items:center;gap:7px;padding:2px 0;font-size:12px;color:var(--label2)}
+.tl-dot{width:6px;height:6px;border-radius:50%;background:var(--blue);flex:none;opacity:.75}
+.tl-dot.bad{background:var(--red)}
+.tl-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-ms{font-variant-numeric:tabular-nums;opacity:.8;flex:none}
+
+/* ===== 章节拖拽排序 ===== */
+.drag-handle{flex:none;width:26px;min-height:36px;display:flex;align-items:center;justify-content:center;color:var(--label3);font-size:15px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;border-radius:8px}
+.drag-handle:active{background:var(--fill);color:var(--label2)}
+.lch-row.dragging{background:var(--fill);box-shadow:var(--shadow);border-radius:12px;opacity:.92;position:relative;z-index:2}
+.lch-row.drop-target{box-shadow:inset 0 2px 0 0 var(--blue);background:color-mix(in srgb, var(--blue) 8%, transparent)}
+.lch-row[data-dragged]{transition:none}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -575,6 +593,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     toastEl.textContent = t; toastEl.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, ms || 2200);
   }
+  function haptic(ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) { } }
 
   /* ================= 导航 / 标签 ================= */
   var TABS = ['shelf', 'sources', 'assistant'];
@@ -940,11 +959,11 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     } else {
       var n = b.toc.length, end = Math.min(n, beLimit), rows = '';
       for (var i = 0; i < end; i++) {
-        rows += '<div class="lch-row"><div class="lch-main" data-ce="' + i + '"><div class="lch-title">' + (i + 1) + '. ' + esc(b.toc[i].t) + '</div><div class="lch-sub">点这里改标题 / 正文 / 插图</div></div>' +
+        rows += '<div class="lch-row" data-row="' + i + '"><span class="drag-handle" aria-hidden="true" title="拖动排序">☰</span><div class="lch-main" data-ce="' + i + '"><div class="lch-title">' + (i + 1) + '. ' + esc(b.toc[i].t) + '</div><div class="lch-sub">点这里改标题 / 正文 / 插图</div></div>' +
           '<button class="lch-cache" data-mv="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
           '<button class="lch-cache" data-mv="down" data-i="' + i + '"' + (i === n - 1 ? ' disabled' : '') + '>↓</button></div>';
       }
-      h += '<div class="section-head"><span>章节 · 共 ' + n + ' 节</span><span class="hint">↑↓ 调整顺序</span></div><div class="group">' + rows + '</div>';
+      h += '<div class="section-head"><span>章节 · 共 ' + n + ' 节</span><span class="hint">拖 ☰ 或长按拖动排序 · ↑↓ 微调</span></div><div class="group">' + rows + '</div>';
       if (n > end) h += '<div class="toc-more"><button class="linkbtn" id="beMore">显示更多章节（还有 ' + (n - end) + ' 节）</button></div>';
       h += '<div class="toc-more"><button class="linkbtn" id="beToInfo">‹ 返回书籍信息</button></div>';
     }
@@ -957,7 +976,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       };
       var to = $('#beToChapters'); if (to) to.onclick = function () { beMode = 'chapters'; renderBookEdit(); };
     } else {
-      $$('#beBody [data-ce]').forEach(function (el) { el.onclick = function () { openChapterEdit(parseInt(el.getAttribute('data-ce'), 10)); }; });
+      $$('#beBody [data-ce]').forEach(function (el) { el.onclick = function () { var rw = el.closest('[data-row]'); if (rw && rw.dataset.dragged) return; openChapterEdit(parseInt(el.getAttribute('data-ce'), 10)); }; });
+      bindChapterDrag();
       $$('#beBody [data-mv]').forEach(function (btn) { btn.onclick = function () { moveChapter(parseInt(btn.getAttribute('data-i'), 10), btn.getAttribute('data-mv') === 'up' ? -1 : 1); }; });
       var more = $('#beMore'); if (more) more.onclick = function () { beLimit += 150; renderBookEdit(); };
       var back = $('#beToInfo'); if (back) back.onclick = function () { beMode = 'info'; renderBookEdit(); };
@@ -979,11 +999,56 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       afterBookEdit('封面已更新');
     } catch (err) { toast('封面保存失败'); }
   }
-  async function moveChapter(i, dir) {
-    var b = reader.book; if (!b) return; var j = i + dir; if (j < 0 || j >= b.toc.length) return;
-    var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, moveChapter: { from: i, to: j } });
+  async function moveChapterTo(from, to) {
+    var b = reader.book; if (!b) return; if (to < 0 || to >= b.toc.length || to === from) return;
+    var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, moveChapter: { from: from, to: to } });
     if (!d || d.__error || d.ok === false) { toast((d && d.error) || '调整没成功'); return; }
-    await reloadBookToc(); beMode = 'chapters'; renderBookEdit(); toast('顺序已调整');
+    await reloadBookToc(); beMode = 'chapters'; renderBookEdit(); toast('顺序已调整'); haptic(8);
+  }
+  function moveChapter(i, dir) { moveChapterTo(i, i + dir); }
+  var chDrag = null;
+  function bindChapterDrag() {
+    $$('#beBody [data-row]').forEach(function (row) {
+      var idx = parseInt(row.getAttribute('data-row'), 10);
+      var handle = row.querySelector('.drag-handle');
+      row.addEventListener('pointerdown', function (ev) {
+        if (ev.target.closest('button')) return;
+        var isHandle = !!(handle && (ev.target === handle || handle.contains(ev.target)));
+        if (isHandle) ev.preventDefault();
+        var timer = setTimeout(function () {
+          chDrag = { from: idx, to: idx, rows: $$('#beBody [data-row]'), row: row };
+          row.classList.add('dragging'); haptic(16); toast('拖到目标位置后松手', 1500);
+        }, isHandle ? 60 : 520);
+        var sx = ev.clientX, sy = ev.clientY;
+        function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+        function onMove(e2) {
+          if (!chDrag) { if (!isHandle && (Math.abs(e2.clientX - sx) > 10 || Math.abs(e2.clientY - sy) > 10)) clearTimer(); return; }
+          e2.preventDefault();
+          var el = document.elementFromPoint(e2.clientX, e2.clientY);
+          var tr = el && el.closest ? el.closest('#beBody [data-row]') : null;
+          if (tr) {
+            var to = parseInt(tr.getAttribute('data-row'), 10);
+            chDrag.to = to;
+            chDrag.rows.forEach(function (r) { r.classList.toggle('drop-target', r === tr && to !== chDrag.from); });
+          }
+        }
+        function onUp() {
+          clearTimer();
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
+          if (!chDrag) return;
+          var st = chDrag; chDrag = null;
+          st.rows.forEach(function (r) { r.classList.remove('dragging', 'drop-target'); });
+          st.row.dataset.dragged = '1';
+          setTimeout(function () { try { delete st.row.dataset.dragged; } catch (e) { st.row.removeAttribute('data-dragged'); } }, 450);
+          if (st.to !== st.from) { haptic(10); moveChapterTo(st.from, st.to); }
+        }
+        document.addEventListener('pointermove', onMove, { passive: false });
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
+      });
+    });
   }
   function openChapterEdit(i) {
     ceIndex = i; $('#ceTitle').value = reader.book.toc[i].t || ''; $('#ceText').value = ''; $('#ceText').placeholder = '正在加载正文…'; $('#ceImgInfo').textContent = '';
@@ -1422,22 +1487,39 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     return parts.join('');
   }
   function capThink(t) { t = String(t || ''); return t.length > 3000 ? t.slice(0, 3000) + '…' : t; }
+  function fmtSec(ms) { if (ms == null) return ''; return ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(1) + 's'; }
   function thinkHtml(m, pending) {
     var t = capThink(m.think || '').trim();
     if (!t) return '';
-    var label = pending ? '思考过程 · 进行中' : '思考过程';
+    var tms = (m.thinkMs != null) ? fmtSec(m.thinkMs) : '';
+    var label = pending ? (tms ? '思考过程 · ' + tms : '思考过程 · 进行中') : ('思考过程' + (tms ? ' · ' + tms : ''));
     return '<details class="think"><summary><span class="think-ic">✦</span><span class="think-label">' + label + '</span><span class="think-caret">▸</span></summary><div class="think-body">' + esc(t).replace(/\n/g, '<br>') + '</div></details>';
+  }
+  function actHtml(m, pending) {
+    var tl = Array.isArray(m.timeline) ? m.timeline : [];
+    var hasT = (m.thinkMs != null) || (m.durMs != null);
+    if (!tl.length && !hasT) return '';
+    var parts = [];
+    if (m.thinkMs != null) parts.push('思考 ' + fmtSec(m.thinkMs));
+    if (tl.length) parts.push(tl.length + ' 步工具');
+    if (m.durMs != null && !pending) parts.push('总耗时 ' + fmtSec(m.durMs));
+    var sum = '执行时间线' + (parts.length ? ' · ' + parts.join(' · ') : '');
+    var body = '';
+    for (var i = 0; i < tl.length; i++) {
+      var it = tl[i];
+      var nm = (typeof TOOL_LABELS !== 'undefined' && TOOL_LABELS[it.name]) ? String(TOOL_LABELS[it.name]).replace('…', '') : (it.name || '处理');
+      body += '<div class="tl-item"><span class="tl-dot' + (it.ok === false ? ' bad' : '') + '"></span><span class="tl-name">' + esc(nm) + '</span><span class="tl-ms">' + (it.ms != null ? fmtSec(it.ms) : '…') + '</span></div>';
+    }
+    return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有工具调用</span></div>') + '</div></details>';
   }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
-    var th = thinkHtml(m, !!m.pending);
+    var th = thinkHtml(m, !!m.pending) + actHtml(m, !!m.pending);
     if (m.pending) {
       if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
       return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     }
     return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
-  }
-    return '<div class="msg in"><div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
   function renderChat() {
     var empty = chat.msgs.length === 0;
@@ -1486,7 +1568,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
     if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
@@ -1501,6 +1583,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       p.think = capThink(th); scheduleLiveRender(); return;
     }
     if ((pr.data.kind || 'text') !== 'text') return; // 其他非文本增量忽略
+    if (pr.data.phase !== 'narration' && p.thinkMs == null && ctrl.turnStart) p.thinkMs = Date.now() - ctrl.turnStart;
     var id = pr.data.partId || '_';
     if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
     ctrl.liveParts[id] += pr.data.delta || '';
@@ -1514,8 +1597,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (t === 'turn.started') {
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
-        var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; }
-        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; p.thinkMs = null; p.durMs = null; p.timeline = []; }
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
@@ -1528,7 +1611,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       }
       if (d.kind === 'text' && ctrl.turnsStarted > chat.base) {
         var pp = firstPending();
-        if (d.phase === 'reply' && typeof d.value === 'string') { if (pp) { pp.liveText = d.value; scheduleLiveRender(); } }
+        if (d.phase === 'reply' && typeof d.value === 'string') { if (pp) { pp.liveText = d.value; if (pp.thinkMs == null && ctrl.turnStart) pp.thinkMs = Date.now() - ctrl.turnStart; scheduleLiveRender(); } }
         else if (d.phase === 'narration') {
           // 过程性旁白（工具调用前的铺垫话）讲完就收掉，只留正式回答
           delete ctrl.liveParts[d.partId];
@@ -1539,11 +1622,21 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     }
     if (t === 'call.requested') {
       var nm = d.capability && d.capability.name;
-      if (nm && ctrl.turnsStarted > chat.base) { ctrl.tool = nm; chat.pendingStatus = TOOL_LABELS[nm] || '正在处理…'; scheduleLiveRender(); }
+      if (nm && ctrl.turnsStarted > chat.base) {
+        ctrl.tool = nm; chat.pendingStatus = TOOL_LABELS[nm] || '正在处理…';
+        if (!ctrl.timeline) ctrl.timeline = [];
+        ctrl.timeline.push({ name: nm, t0: Date.now(), ms: null, ok: null });
+        var cp = firstPending(); if (cp) cp.timeline = ctrl.timeline;
+        scheduleLiveRender();
+      }
       return;
     }
     if (t === 'call.settled') {
-      if (ctrl.turnsStarted > chat.base) { ctrl.tool = null; var pq = firstPending(); chat.pendingStatus = pq && pq.liveText ? '正在回答…' : '正在思考…'; scheduleLiveRender(); }
+      if (ctrl.turnsStarted > chat.base) {
+        ctrl.tool = null; var pq = firstPending(); chat.pendingStatus = pq && pq.liveText ? '正在回答…' : '正在思考…';
+        if (ctrl.timeline) { for (var ti = ctrl.timeline.length - 1; ti >= 0; ti--) { var item = ctrl.timeline[ti]; if (item.ms == null) { item.ms = Date.now() - (item.t0 || Date.now()); item.ok = d.outcome === 'completed'; break; } } }
+        scheduleLiveRender();
+      }
       return;
     }
     if (t === 'turn.settled') {
@@ -1551,6 +1644,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       if (ctrl.seenSettled <= ctrl.settledSkipped) return; // 重放里已处理过的轮次
       var p = firstPending();
       if (!p) { chat.base = ctrl.seenSettled; return; }
+      if (ctrl.turnStart) { if (p.thinkMs == null) p.thinkMs = Date.now() - ctrl.turnStart; p.durMs = Date.now() - ctrl.turnStart; }
+      p.timeline = ctrl.timeline || [];
       if (d.outcome === 'completed') {
         var ids = Array.isArray(d.reply) ? d.reply : [], text = '';
         for (var k = 0; k < ids.length; k++) { var part = ctrl.parts[ids[k]]; if (part && typeof part.value === 'string') text += part.value; }
