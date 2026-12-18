@@ -423,7 +423,9 @@
     await reloadBookToc(); beMode = 'chapters'; renderBookEdit(); toast('顺序已调整'); haptic(8);
   }
   function moveChapter(i, dir) { moveChapterTo(i, i + dir); }
-  var chDrag = null;
+  var chDrag = null, chHint = null;
+  function ensureChHint() { if (!chHint) { chHint = document.createElement('div'); chHint.className = 'drag-hint'; document.body.appendChild(chHint); } return chHint; }
+  function hideChHint() { if (chHint) chHint.classList.remove('on'); }
   function bindChapterDrag() {
     $$('#beBody [data-row]').forEach(function (row) {
       var idx = parseInt(row.getAttribute('data-row'), 10);
@@ -434,7 +436,7 @@
         if (isHandle) ev.preventDefault();
         var timer = setTimeout(function () {
           chDrag = { from: idx, to: idx, rows: $$('#beBody [data-row]'), row: row };
-          row.classList.add('dragging'); haptic(16); toast('拖到目标位置后松手', 1500);
+          row.classList.add('dragging'); haptic(16); var h0 = ensureChHint(); h0.textContent = '第 ' + (idx + 1) + ' 章 → 第 ' + (idx + 1) + ' 位'; h0.classList.add('on');
         }, isHandle ? 60 : 520);
         var sx = ev.clientX, sy = ev.clientY;
         function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
@@ -447,6 +449,7 @@
             var to = parseInt(tr.getAttribute('data-row'), 10);
             chDrag.to = to;
             chDrag.rows.forEach(function (r) { r.classList.toggle('drop-target', r === tr && to !== chDrag.from); });
+            var hm = ensureChHint(); hm.textContent = '第 ' + (chDrag.from + 1) + ' 章 → 第 ' + (to + 1) + ' 位' + (to === chDrag.from ? '（原位）' : ''); hm.classList.add('on');
           }
         }
         function onUp() {
@@ -454,8 +457,8 @@
           document.removeEventListener('pointermove', onMove);
           document.removeEventListener('pointerup', onUp);
           document.removeEventListener('pointercancel', onUp);
-          if (!chDrag) return;
-          var st = chDrag; chDrag = null;
+          if (!chDrag) { hideChHint(); return; }
+          var st = chDrag; chDrag = null; hideChHint();
           st.rows.forEach(function (r) { r.classList.remove('dragging', 'drop-target'); });
           st.row.dataset.dragged = '1';
           setTimeout(function () { try { delete st.row.dataset.dragged; } catch (e) { st.row.removeAttribute('data-dragged'); } }, 450);
@@ -904,6 +907,7 @@
     return parts.join('');
   }
   function capThink(t) { t = String(t || ''); return t.length > 3000 ? t.slice(0, 3000) + '…' : t; }
+  function sumBrief(v, max) { var t = ''; try { if (v == null) t = ''; else if (typeof v === 'string') t = v; else t = JSON.stringify(v); } catch (e) { t = String(v); } t = String(t).replace(/\s+/g, ' ').trim(); return t.length > max ? t.slice(0, max) + '…' : t; }
   function fmtSec(ms) { if (ms == null) return ''; return ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(1) + 's'; }
   function thinkHtml(m, pending) {
     var t = capThink(m.think || '').trim();
@@ -925,9 +929,13 @@
     for (var i = 0; i < tl.length; i++) {
       var it = tl[i];
       var nm = (typeof TOOL_LABELS !== 'undefined' && TOOL_LABELS[it.name]) ? String(TOOL_LABELS[it.name]).replace('…', '') : (it.name || '处理');
-      body += '<div class="tl-item"><span class="tl-dot' + (it.ok === false ? ' bad' : '') + '"></span><span class="tl-name">' + esc(nm) + '</span><span class="tl-ms">' + (it.ms != null ? fmtSec(it.ms) : '…') + '</span></div>';
+      var detail = '';
+      if (it.input) detail += '<div class="tl-kv"><span class="tl-k">参数</span><span class="tl-v">' + esc(it.input) + '</span></div>';
+      if (it.output) detail += '<div class="tl-kv"><span class="tl-k">结果</span><span class="tl-v">' + esc(it.output) + '</span></div>';
+      if (!detail) detail = '<div class="tl-kv"><span class="tl-k">说明</span><span class="tl-v">' + (it.ms == null ? '执行中…' : '（无参数 / 结果摘要）') + '</span></div>';
+      body += '<details class="tl-step"><summary class="tl-item"><span class="tl-dot' + (it.ok === false ? ' bad' : '') + '"></span><span class="tl-name">' + esc(nm) + '</span><span class="tl-ms">' + (it.ms != null ? fmtSec(it.ms) : '…') + '</span><span class="tl-caret">▸</span></summary><div class="tl-detail">' + detail + '</div></details>';
     }
-    return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有工具调用</span></div>') + '</div></details>';
+    return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有工具调用</span></div>') + '<div class="tl-tip">点任意一步可看参数 / 结果摘要</div></div></details>';
   }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
@@ -1042,7 +1050,7 @@
       if (nm && ctrl.turnsStarted > chat.base) {
         ctrl.tool = nm; chat.pendingStatus = TOOL_LABELS[nm] || '正在处理…';
         if (!ctrl.timeline) ctrl.timeline = [];
-        ctrl.timeline.push({ name: nm, t0: Date.now(), ms: null, ok: null });
+        ctrl.timeline.push({ name: nm, t0: Date.now(), ms: null, ok: null, input: sumBrief(d.input, 140) });
         var cp = firstPending(); if (cp) cp.timeline = ctrl.timeline;
         scheduleLiveRender();
       }
@@ -1051,7 +1059,7 @@
     if (t === 'call.settled') {
       if (ctrl.turnsStarted > chat.base) {
         ctrl.tool = null; var pq = firstPending(); chat.pendingStatus = pq && pq.liveText ? '正在回答…' : '正在思考…';
-        if (ctrl.timeline) { for (var ti = ctrl.timeline.length - 1; ti >= 0; ti--) { var item = ctrl.timeline[ti]; if (item.ms == null) { item.ms = Date.now() - (item.t0 || Date.now()); item.ok = d.outcome === 'completed'; break; } } }
+        if (ctrl.timeline) { for (var ti = ctrl.timeline.length - 1; ti >= 0; ti--) { var item = ctrl.timeline[ti]; if (item.ms == null) { item.ms = Date.now() - (item.t0 || Date.now()); item.ok = d.outcome === 'completed'; item.output = sumBrief(d.output, 220); break; } } }
         scheduleLiveRender();
       }
       return;
