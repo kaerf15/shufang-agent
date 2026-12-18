@@ -809,11 +809,43 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function saveCurrentFrac() { var p = currentPos(); if (p && reader.book) saveProgress(reader.book.slug, p.i, p.frac); }
   function closePage() { stopTTS(); saveCurrentFrac(); teardownStream(); reader.view = 'shelf'; reader.book = null; pageView.hidden = true; document.body.classList.remove('page-open'); renderBooks(); }
+  var BOOK_CACHE_KEY = 'shudan.bookcache.v1';
+  var bookCache = (function () { try { var o = JSON.parse(localStorage.getItem(BOOK_CACHE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } })();
+  var chapterCache = {};
+  var bookPrefetches = {};
+  function saveBookCache() { try { var ks = Object.keys(bookCache).sort(function (a, b) { return (bookCache[b].ts || 0) - (bookCache[a].ts || 0); }); for (var i = 8; i < ks.length; i++) delete bookCache[ks[i]]; localStorage.setItem(BOOK_CACHE_KEY, JSON.stringify(bookCache)); } catch (e) { } }
+  function cacheBook(slug, b) { if (!slug || !b || b.error) return; bookCache[slug] = { ts: Date.now(), data: b }; saveBookCache(); }
+  function prefetchBook(slug) {
+    if (!slug || bookPrefetches[slug]) return;
+    var hit = bookCache[slug]; if (hit && Date.now() - (hit.ts || 0) < 60000) return;
+    bookPrefetches[slug] = 1;
+    fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) { if (b && !b.error) cacheBook(slug, b); }).catch(function () { }).then(function () { delete bookPrefetches[slug]; });
+  }
+  function prefetchChapter(slug, i) {
+    if (!slug || i == null || i < 0) return;
+    var cc = chapterCache[slug] || (chapterCache[slug] = { map: {} });
+    var hit = cc.map[i]; if (hit && (hit.pending || Date.now() - hit.ts < 600000)) return;
+    var rec = hit || (cc.map[i] = { ts: 0, data: null, pending: true });
+    rec.pending = true;
+    fetch('eve/v1/web/chapter?slug=' + encodeURIComponent(slug) + '&i=' + i).then(function (r) { return r.json(); }).then(function (ch) { if (ch && !ch.error) { cc.map[i] = { ts: Date.now(), data: ch, pending: false }; } else { rec.pending = false; } }).catch(function () { rec.pending = false; });
+  }
+  function showBook(slug, b) { reader.book = b; reader.index = -1; reader.chapter = null; reader.stream = null; pageOpen(); renderDetail(); }
   function openBook(slug) {
     stopTTS(); teardownStream(); reader.view = 'detail'; tocLimit = 200;
+    var hit = bookCache[slug];
+    if (hit && hit.data) {
+      showBook(slug, hit.data); // 已缓存的详情立刻打开（不等网络）
+      fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) {
+        if (!b || b.error) return;
+        var changed = JSON.stringify(b) !== JSON.stringify(hit.data); cacheBook(slug, b);
+        if (changed && reader.book && reader.book.slug === slug && reader.view === 'detail') showBook(slug, b);
+      }).catch(function () { });
+      return;
+    }
     fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) {
       if (b.error) { toast(errText(b.error, '没找到这本书')); return; }
-      reader.book = b; reader.index = -1; reader.chapter = null; reader.stream = null; pageOpen(); renderDetail();
+      cacheBook(slug, b);
+      showBook(slug, b);
     }).catch(function () { toast('这本书暂时打不开，请稍后再试'); });
   }
   function coverHtml(b, cls) {
@@ -862,10 +894,20 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     return h + '</section>';
   }
   async function fetchChapter(i) {
-    var r = await fetch('eve/v1/web/chapter?slug=' + encodeURIComponent(reader.book.slug) + '&i=' + i);
+    var slug = reader.book.slug;
+    var cc = chapterCache[slug] || (chapterCache[slug] = { map: {} });
+    var hit = cc.map[i];
+    if (hit && hit.data && Date.now() - hit.ts < 600000) return hit.data; // 10 分钟内同章直接命中缓存
+    var r = await fetch('eve/v1/web/chapter?slug=' + encodeURIComponent(slug) + '&i=' + i);
     var ch = await r.json(); if (!r.ok || ch.error) throw new Error(ch.error || ('HTTP ' + r.status));
+    cc.map[i] = { ts: Date.now(), data: ch, pending: false };
     return ch;
   }
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target; if (!t || !t.closest) return;
+    var br = t.closest('.book-row[data-slug]'); if (br) prefetchBook(br.getAttribute('data-slug'));
+    var tr = t.closest('.toc-row[data-i]'); if (tr && reader.book) prefetchChapter(reader.book.slug, parseInt(tr.getAttribute('data-i'), 10));
+  }, { passive: true });
   function updateReaderTitle(i) { if (reader.book) $('#pageTitle').textContent = reader.book.title + ' · ' + (i + 1) + '/' + (reader.stream ? reader.stream.total : reader.book.toc.length); }
   async function openReader(i0, frac) {
     if (!reader.book) return;
@@ -890,6 +932,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       $('#rdAsk').onclick = openAiSheet;
       $('#rdListen').onclick = openListenSheet;
       setupObserver();
+      var pfSlug = reader.book.slug;
+      if (i0 + 1 < (ch.total || reader.book.toc.length)) setTimeout(function () { if (reader.book && reader.book.slug === pfSlug) prefetchChapter(pfSlug, i0 + 1); }, 600);
       if (frac && frac > 0) {
         requestAnimationFrame(function () {
           var sec = pageBody.querySelector('.rd-sec[data-i="' + i0 + '"]'); if (!sec) return;
@@ -1031,7 +1075,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var r = await fetch('eve/v1/web/book?slug=' + encodeURIComponent(reader.book.slug)); var b = await r.json();
     if (!b.error) reader.book = b;
   }
-  function afterBookEdit(msg) { var slug = reader.book.slug; closeChapterEdit(); closeBookEdit(); toast(msg); openBook(slug); }
+  function afterBookEdit(msg) { var slug = reader.book.slug; try { delete bookCache[slug]; delete chapterCache[slug]; } catch (e) { } closeChapterEdit(); closeBookEdit(); toast(msg); openBook(slug); }
   function renderBookEdit() {
     var b = reader.book; if (!b) return; var host = $('#beBody'); var h = '';
     var saveBtn = $('#beSave'); if (saveBtn) saveBtn.hidden = beMode !== 'info';
