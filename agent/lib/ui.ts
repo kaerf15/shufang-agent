@@ -1693,23 +1693,26 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.lastDataAt = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
     if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
     if (ctrl.turnsStarted <= chat.base) return; // 重放已完成轮次的增量：忽略
     var p = firstPending(); if (!p) return;
-    if (pr.data.kind === 'reasoning') { // 思考过程：收集起来，默认折叠展示
-      var rid = pr.data.partId || '_';
+    var id = pr.data.partId || '_';
+    // eve 的 content.delta 只有同一 partId 的第一个增量带 kind，后续增量不带 kind —— 必须按 partId 记住类型，否则 reasoning 会被当成正文显示
+    if (ctrl.deltaKinds == null) ctrl.deltaKinds = {};
+    if (pr.data.kind) ctrl.deltaKinds[id] = pr.data.kind;
+    var dk = pr.data.kind || ctrl.deltaKinds[id] || 'text';
+    if (dk === 'reasoning') { // 思考过程：收集起来，默认折叠展示
       if (ctrl.thinkParts == null) ctrl.thinkParts = {};
-      if (ctrl.thinkParts[rid] == null) ctrl.thinkParts[rid] = '';
-      ctrl.thinkParts[rid] += pr.data.delta || '';
+      if (ctrl.thinkParts[id] == null) ctrl.thinkParts[id] = '';
+      ctrl.thinkParts[id] += pr.data.delta || '';
       var th = ''; for (var tk in ctrl.thinkParts) th += ctrl.thinkParts[tk];
       p.think = capThink(th); scheduleLiveRender(); return;
     }
-    if ((pr.data.kind || 'text') !== 'text') return; // 其他非文本增量忽略
+    if (dk !== 'text') return; // 其他非文本增量忽略
     if (pr.data.phase !== 'narration' && p.thinkMs == null && ctrl.turnStart) p.thinkMs = Date.now() - ctrl.turnStart;
-    var id = pr.data.partId || '_';
     if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
     ctrl.liveParts[id] += pr.data.delta || '';
     var live = ''; for (var k in ctrl.liveParts) live += ctrl.liveParts[k];
@@ -1723,12 +1726,13 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
         var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; p.thinkMs = null; p.durMs = null; p.timeline = []; }
-        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
     if (t === 'content.completed') {
       ctrl.parts[d.partId] = d;
+      if (d.kind && d.partId) { if (ctrl.deltaKinds == null) ctrl.deltaKinds = {}; ctrl.deltaKinds[d.partId] = d.kind; }
       if (d.kind === 'reasoning' && ctrl.turnsStarted > chat.base) {
         var tp = firstPending();
         if (tp) { tp.think = capThink(typeof d.value === 'string' ? d.value : (tp.think || '')); scheduleLiveRender(); }
@@ -1789,6 +1793,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function onStreamLine(ctrl, line) {
     line = line.trim(); if (!line) return;
+    ctrl.lastDataAt = Date.now();
     var o; try { o = JSON.parse(line); } catch (e) { return; }
     if (o.$eve) return; // heartbeat / lease-ended / stream.ended
     if (o.progress) { onProgress(ctrl, o.progress); return; }
@@ -1831,6 +1836,25 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     streamCtl = ctrl;
     openStream(ctrl);
   }
+  function forceReconnect() {
+    if (!chat.sid || !firstPending()) return;
+    stopStream();
+    ensureStream();
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') setTimeout(forceReconnect, 150);
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pageshow', function () { setTimeout(forceReconnect, 200); });
+    window.addEventListener('online', function () { setTimeout(forceReconnect, 200); });
+    // 看门狗：有等待中的回答但流超过 30 秒没有任何数据（iOS 后台挂起后常见）→ 重连并重放，把漏掉的 turn.settled 补回来
+    setInterval(function () {
+      if (!firstPending()) return;
+      if (!streamCtl || streamCtl.closed || Date.now() - (streamCtl.lastDataAt || 0) > 30000) forceReconnect();
+    }, 5000);
+  }
   async function postMsg(path, body) {
     var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     var d = null; try { d = await r.json(); } catch (e) { }
@@ -1847,6 +1871,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
+    if (chat.busy || firstPending()) { toast('上一条还在回答，等它答完再问'); return; }
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
