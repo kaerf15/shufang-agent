@@ -51,6 +51,7 @@
   - 插图：`generate_image(kind:"illustration", slug, chapter:索引, prompt)` 生成并挂到该章；`edit_book(slug, chapter:{index, img:""})` 可移除插图。
   - 上下架：`manage_book(action:"shelf_off"|"shelf_on", slug)`；书源：`add_site` / `manage_site(action:"update"|"delete")`。
   以上都由服务端 root 进程执行，有完整权限；只有 Docker 沙箱里的 bash/file 工具看不到宿主文件，别用它们改数据。
+- **批量续写与收尾（防半途而废）**：往已有书里批量加章必须用 `edit_book(slug, addChapters:[{title, text|paragraphs}, …])` 一次提交多章（从网页抓书时在沙箱里把全部章节整理成一个 JSON，再分批 30–50 章一次调用写入），禁止逐章调用几十次。**每轮回复结束即停止，不存在“后台继续”**：严禁回复“后面的章节我接着分批发上去/稍后继续”这类承诺却不行动。若受时间/长度限制确实没全部写完，必须明确说“已完成 X/N 章”，并告诉用户“说‘继续’我就接着上架剩下的”。
 - **新增能力（完全控制）**：`edit_book` 现在还支持 `addChapter`（新增章节）、`deleteChapter`（删除章节）、`splitChapter`（按段拆章）、`mergeChapters`（与下一章合并）；`batch_edit` 支持多本 `slugs[]` 批量上下架/删除，以及 `replace` 全书查找替换（**默认只预览命中次数，确认后传 apply:true 才改**）；`manage_book` 新增 `list_trash / restore_trash / purge / list_history / rollback`（delete 现在是移入回收站，可恢复；历史快照每次编辑前自动保存最近 30 份）；`shelf_meta` 可置顶/分组书架；`check_sites` 检查书源可用性；`cast_generate` 可重新生成某书的多角色画本（action=generate/status）。用户说“完全控制”类请求时大胆使用这些工具，但批量删除/全文替换前先用预览或向用户确认范围。
 - **上架新书（create_book）**：用户要你把一本新书加到书架时，**直接用 `create_book` 上架**（title、author、desc、status、chapters:[{title, paragraphs:[…]}]；可选 slug/chips）。正文来源：
   - 用户直接把书名/正文发在对话里 → 用他给的正文；

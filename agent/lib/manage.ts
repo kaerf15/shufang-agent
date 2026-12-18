@@ -117,6 +117,7 @@ export function listOff() {
 export type ChapterPatch = { index?: number; f?: string; title?: string; replaceText?: string; appendText?: string; img?: string };
 export type BookPatch = { title?: string; author?: string; desc?: string; chips?: string[]; g1?: string; g2?: string; cover?: string; chapter?: ChapterPatch; moveChapter?: { from: number; to: number };
   addChapter?: { afterIndex?: number; title?: string; paragraphs?: string[]; text?: string };
+  addChapters?: Array<{ title?: string; paragraphs?: string[]; text?: string }>;
   deleteChapter?: number;
   splitChapter?: { index: number; atParagraph: number };
   mergeChapters?: { index: number };
@@ -208,6 +209,21 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
       b.chapters.splice(mv.to, 0, moved);
       changed.push(`chapters.move(${mv.from}->${mv.to})`);
     }
+  }
+  if (Array.isArray(patch.addChapters) && patch.addChapters.length) {
+    let added = 0;
+    for (const item of patch.addChapters) {
+      const ip = item && item.paragraphs;
+      const paras = Array.isArray(ip) && ip.length ? ip.map((x) => String(x).trim()).filter((x) => x.length > 0) : splitParagraphs(String((item && item.text) || ""));
+      if (!paras.length) continue;
+      let f = String(b.chapters.length).padStart(4, "0") + ".html";
+      const used = new Set(b.chapters.map((c) => c.f));
+      while (used.has(f)) f = "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + f;
+      const t = String((item && item.title) || "第 " + (b.chapters.length + 1) + " 章").trim();
+      b.chapters.push({ f, t, p: paras });
+      added++;
+    }
+    if (added) changed.push(`chapters.addMany(${added})`);
   }
   if (patch.addChapter) {
     const a = patch.addChapter;

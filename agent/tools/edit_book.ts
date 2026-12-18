@@ -26,6 +26,7 @@ export default defineTool({
       .optional(),
     moveChapter: z.object({ from: z.number().int().min(0), to: z.number().int().min(0) }).optional().describe("Move chapter at 0-based index from to index to (reorder chapters)"),
     addChapter: z.object({ afterIndex: z.number().int().min(-1).optional().describe("Insert after this 0-based index; omit/ -1 to append at end"), title: z.string().optional(), paragraphs: z.array(z.string()).optional(), text: z.string().optional().describe("整章正文，换行分段（与 paragraphs 二选一）") }).optional().describe("新增一章"),
+    addChapters: z.array(z.object({ title: z.string().optional(), paragraphs: z.array(z.string()).optional(), text: z.string().optional() })).optional().describe("一次追加多章：[{title, paragraphs|text}]（批量上架大部头时优先使用，一次调用提交多章）"),
     deleteChapter: z.number().int().min(0).optional().describe("删除第 index 章（至少保留一章）"),
     splitChapter: z.object({ index: z.number().int().min(0), atParagraph: z.number().int().min(1) }).optional().describe("把第 index 章从第 atParagraph 段前拆成两章（0 起始段落号）"),
     mergeChapters: z.object({ index: z.number().int().min(0) }).optional().describe("把第 index 章与下一章合并（保留前章标题）"),
