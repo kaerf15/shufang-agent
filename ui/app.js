@@ -856,12 +856,22 @@
     }
     return parts.join('');
   }
+  function capThink(t) { t = String(t || ''); return t.length > 3000 ? t.slice(0, 3000) + '…' : t; }
+  function thinkHtml(m, pending) {
+    var t = capThink(m.think || '').trim();
+    if (!t) return '';
+    var label = pending ? '思考过程 · 进行中' : '思考过程';
+    return '<details class="think"><summary><span class="think-ic">✦</span><span class="think-label">' + label + '</span><span class="think-caret">▸</span></summary><div class="think-body">' + esc(t).replace(/\n/g, '<br>') + '</div></details>';
+  }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    var th = thinkHtml(m, !!m.pending);
     if (m.pending) {
-      if (m.liveText) return '<div class="msg in"><div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
-      return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+      if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
+      return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     }
+    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+  }
     return '<div class="msg in"><div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
   function renderChat() {
@@ -911,13 +921,21 @@
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
     if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
     if (ctrl.turnsStarted <= chat.base) return; // 重放已完成轮次的增量：忽略
     var p = firstPending(); if (!p) return;
-    if ((pr.data.kind || 'text') !== 'text') return; // reasoning 不展示
+    if (pr.data.kind === 'reasoning') { // 思考过程：收集起来，默认折叠展示
+      var rid = pr.data.partId || '_';
+      if (ctrl.thinkParts == null) ctrl.thinkParts = {};
+      if (ctrl.thinkParts[rid] == null) ctrl.thinkParts[rid] = '';
+      ctrl.thinkParts[rid] += pr.data.delta || '';
+      var th = ''; for (var tk in ctrl.thinkParts) th += ctrl.thinkParts[tk];
+      p.think = capThink(th); scheduleLiveRender(); return;
+    }
+    if ((pr.data.kind || 'text') !== 'text') return; // 其他非文本增量忽略
     var id = pr.data.partId || '_';
     if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
     ctrl.liveParts[id] += pr.data.delta || '';
@@ -931,13 +949,18 @@
     if (t === 'turn.started') {
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
-        var p = firstPending(); if (p) p.liveText = '';
-        ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; }
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
     if (t === 'content.completed') {
       ctrl.parts[d.partId] = d;
+      if (d.kind === 'reasoning' && ctrl.turnsStarted > chat.base) {
+        var tp = firstPending();
+        if (tp) { tp.think = capThink(typeof d.value === 'string' ? d.value : (tp.think || '')); scheduleLiveRender(); }
+        return;
+      }
       if (d.kind === 'text' && ctrl.turnsStarted > chat.base) {
         var pp = firstPending();
         if (d.phase === 'reply' && typeof d.value === 'string') { if (pp) { pp.liveText = d.value; scheduleLiveRender(); } }
@@ -970,7 +993,7 @@
       } else {
         p.pending = false; p.content = '⚠ 这轮没有完成：' + (d.error || d.reason || d.outcome || 'failed'); delete p.liveText;
       }
-      chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.tool = null;
+      chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null;
       if (state.tab !== 'assistant') chat.unseen = true;
       persistChat(); renderChat(); scrollChatBottom();
       if (shelf.loaded) loadBooks();
@@ -1041,7 +1064,7 @@
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
-    chat.msgs.push({ role: 'assistant', content: '', pending: true });
+    chat.msgs.push({ role: 'assistant', content: '', pending: true, think: '' });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
     try {

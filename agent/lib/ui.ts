@@ -529,6 +529,38 @@ svg{display:block}
 .be-cover .detail-cover{width:88px;height:126px;font-size:14px}
 .be-cover-btns{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .be-cover-btns .lch-cache{display:inline-block}
+
+/* ===== 思考过程（默认折叠） ===== */
+.msg.in{flex-direction:column;align-items:flex-start}
+.msg .think{max-width:86%;margin:0 0 6px 2px;background:var(--fill);border-radius:13px;color:var(--label2);font-size:12.5px;overflow:hidden}
+.think summary{list-style:none;display:flex;align-items:center;gap:6px;padding:6px 11px;cursor:pointer;user-select:none;-webkit-user-select:none;font-weight:500;letter-spacing:.01em}
+.think summary::-webkit-details-marker{display:none}
+.think .think-ic{font-size:10px;color:var(--blue);opacity:.9}
+.think .think-caret{margin-left:auto;font-size:10px;opacity:.55;transition:transform .18s cubic-bezier(.22,.61,.36,1)}
+.think[open] .think-caret{transform:rotate(90deg)}
+.think-body{padding:0 11px 9px 25px;line-height:1.65;white-space:normal;word-break:break-word;max-height:240px;overflow:auto;opacity:.92;font-size:12.5px}
+.think-body br{line-height:1.65}
+
+/* ===== 2026-12 整体视觉与交互精修 ===== */
+:root{ --ease:cubic-bezier(.22,.61,.36,1); --ring:rgba(0,122,255,.32) }
+@media (prefers-color-scheme:dark){ :root{ --ring:rgba(10,132,255,.42) } }
+button{ -webkit-user-select:none;user-select:none;transition:transform .12s var(--ease),opacity .15s,background-color .15s }
+button:active{ transform:scale(.97) }
+.nav-btn:active,.linkbtn:active{ transform:none }
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{ outline:2px solid var(--ring);outline-offset:2px;border-radius:8px }
+.bubble{box-shadow:0 .5px 1.5px rgba(0,0,0,.045)}
+.msg.in .bubble{box-shadow:0 .5px 1.5px rgba(0,0,0,.035)}
+.live-foot{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--label2);margin-top:5px}
+.live-foot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--blue);animation:sfpulse 1.2s ease-in-out infinite}
+@keyframes sfpulse{0%,100%{opacity:.3}50%{opacity:1}}
+.book-row,.lch-row{transition:background-color .15s var(--ease),transform .12s var(--ease)}
+.book-row:active,.lch-row:active{background:var(--fill)}
+.searchbar{transition:box-shadow .18s var(--ease),background-color .18s var(--ease)}
+.searchbar:focus-within{background:var(--card);box-shadow:0 0 0 2px var(--ring),var(--shadow)}
+.bigbtn{font-weight:600;letter-spacing:.01em}
+.bigbtn.ghost{border:.5px solid var(--sep)}
+.backdrop{transition:opacity .22s var(--ease)}
+@media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -1389,12 +1421,22 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     }
     return parts.join('');
   }
+  function capThink(t) { t = String(t || ''); return t.length > 3000 ? t.slice(0, 3000) + '…' : t; }
+  function thinkHtml(m, pending) {
+    var t = capThink(m.think || '').trim();
+    if (!t) return '';
+    var label = pending ? '思考过程 · 进行中' : '思考过程';
+    return '<details class="think"><summary><span class="think-ic">✦</span><span class="think-label">' + label + '</span><span class="think-caret">▸</span></summary><div class="think-body">' + esc(t).replace(/\n/g, '<br>') + '</div></details>';
+  }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+    var th = thinkHtml(m, !!m.pending);
     if (m.pending) {
-      if (m.liveText) return '<div class="msg in"><div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
-      return '<div class="msg in"><div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+      if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
+      return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     }
+    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+  }
     return '<div class="msg in"><div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
   }
   function renderChat() {
@@ -1444,13 +1486,21 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
     if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
     if (ctrl.turnsStarted <= chat.base) return; // 重放已完成轮次的增量：忽略
     var p = firstPending(); if (!p) return;
-    if ((pr.data.kind || 'text') !== 'text') return; // reasoning 不展示
+    if (pr.data.kind === 'reasoning') { // 思考过程：收集起来，默认折叠展示
+      var rid = pr.data.partId || '_';
+      if (ctrl.thinkParts == null) ctrl.thinkParts = {};
+      if (ctrl.thinkParts[rid] == null) ctrl.thinkParts[rid] = '';
+      ctrl.thinkParts[rid] += pr.data.delta || '';
+      var th = ''; for (var tk in ctrl.thinkParts) th += ctrl.thinkParts[tk];
+      p.think = capThink(th); scheduleLiveRender(); return;
+    }
+    if ((pr.data.kind || 'text') !== 'text') return; // 其他非文本增量忽略
     var id = pr.data.partId || '_';
     if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
     ctrl.liveParts[id] += pr.data.delta || '';
@@ -1464,13 +1514,18 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (t === 'turn.started') {
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
-        var p = firstPending(); if (p) p.liveText = '';
-        ctrl.liveParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; }
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
     if (t === 'content.completed') {
       ctrl.parts[d.partId] = d;
+      if (d.kind === 'reasoning' && ctrl.turnsStarted > chat.base) {
+        var tp = firstPending();
+        if (tp) { tp.think = capThink(typeof d.value === 'string' ? d.value : (tp.think || '')); scheduleLiveRender(); }
+        return;
+      }
       if (d.kind === 'text' && ctrl.turnsStarted > chat.base) {
         var pp = firstPending();
         if (d.phase === 'reply' && typeof d.value === 'string') { if (pp) { pp.liveText = d.value; scheduleLiveRender(); } }
@@ -1503,7 +1558,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       } else {
         p.pending = false; p.content = '⚠ 这轮没有完成：' + (d.error || d.reason || d.outcome || 'failed'); delete p.liveText;
       }
-      chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.tool = null;
+      chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null;
       if (state.tab !== 'assistant') chat.unseen = true;
       persistChat(); renderChat(); scrollChatBottom();
       if (shelf.loaded) loadBooks();
@@ -1574,7 +1629,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
-    chat.msgs.push({ role: 'assistant', content: '', pending: true });
+    chat.msgs.push({ role: 'assistant', content: '', pending: true, think: '' });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
     try {

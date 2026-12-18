@@ -330,3 +330,35 @@ svg{display:block}
 .be-cover .detail-cover{width:88px;height:126px;font-size:14px}
 .be-cover-btns{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .be-cover-btns .lch-cache{display:inline-block}
+
+/* ===== 思考过程（默认折叠） ===== */
+.msg.in{flex-direction:column;align-items:flex-start}
+.msg .think{max-width:86%;margin:0 0 6px 2px;background:var(--fill);border-radius:13px;color:var(--label2);font-size:12.5px;overflow:hidden}
+.think summary{list-style:none;display:flex;align-items:center;gap:6px;padding:6px 11px;cursor:pointer;user-select:none;-webkit-user-select:none;font-weight:500;letter-spacing:.01em}
+.think summary::-webkit-details-marker{display:none}
+.think .think-ic{font-size:10px;color:var(--blue);opacity:.9}
+.think .think-caret{margin-left:auto;font-size:10px;opacity:.55;transition:transform .18s cubic-bezier(.22,.61,.36,1)}
+.think[open] .think-caret{transform:rotate(90deg)}
+.think-body{padding:0 11px 9px 25px;line-height:1.65;white-space:normal;word-break:break-word;max-height:240px;overflow:auto;opacity:.92;font-size:12.5px}
+.think-body br{line-height:1.65}
+
+/* ===== 2026-12 整体视觉与交互精修 ===== */
+:root{ --ease:cubic-bezier(.22,.61,.36,1); --ring:rgba(0,122,255,.32) }
+@media (prefers-color-scheme:dark){ :root{ --ring:rgba(10,132,255,.42) } }
+button{ -webkit-user-select:none;user-select:none;transition:transform .12s var(--ease),opacity .15s,background-color .15s }
+button:active{ transform:scale(.97) }
+.nav-btn:active,.linkbtn:active{ transform:none }
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{ outline:2px solid var(--ring);outline-offset:2px;border-radius:8px }
+.bubble{box-shadow:0 .5px 1.5px rgba(0,0,0,.045)}
+.msg.in .bubble{box-shadow:0 .5px 1.5px rgba(0,0,0,.035)}
+.live-foot{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--label2);margin-top:5px}
+.live-foot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--blue);animation:sfpulse 1.2s ease-in-out infinite}
+@keyframes sfpulse{0%,100%{opacity:.3}50%{opacity:1}}
+.book-row,.lch-row{transition:background-color .15s var(--ease),transform .12s var(--ease)}
+.book-row:active,.lch-row:active{background:var(--fill)}
+.searchbar{transition:box-shadow .18s var(--ease),background-color .18s var(--ease)}
+.searchbar:focus-within{background:var(--card);box-shadow:0 0 0 2px var(--ring),var(--shadow)}
+.bigbtn{font-weight:600;letter-spacing:.01em}
+.bigbtn.ghost{border:.5px solid var(--sep)}
+.backdrop{transition:opacity .22s var(--ease)}
+@media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
