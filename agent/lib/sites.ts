@@ -134,10 +134,20 @@ function cleanTags(input: unknown): string[] {
 function normalizeUrl(u: string): string {
   const t = u.trim();
   if (!t) return t;
-  if (/^https?:\/\//i.test(t)) return t;
+  let candidate: string;
+  if (/^https?:\/\//i.test(t)) candidate = t;
   // 其它协议（javascript: / data: / file: 等）一律拒绝，只接受 http(s)
-  if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return "";
-  return `https://${t}`;
+  else if (t.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(t)) return "";
+  else candidate = `https://${t}`;
+  if (/\s/.test(candidate)) return "";
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (!parsed.hostname) return "";
+  } catch {
+    return "";
+  }
+  return candidate;
 }
 
 export function addSite(input: { name?: string; url: string; type?: string; note?: string; tags?: unknown }): Site {
@@ -199,12 +209,16 @@ export function updateSite(key: string, patch: { name?: string; url?: string; ty
   const k = (key || "").trim();
   const site = sites.find((s) => s.id === k || s.url === k || s.url === normalizeUrl(k));
   if (!site) return null;
-  if (patch.name !== undefined) site.name = String(patch.name).trim().slice(0, 60) || site.name;
+  let nextUrl: string | undefined;
   if (patch.url !== undefined && String(patch.url).trim()) {
-    const next = normalizeUrl(String(patch.url));
-    if (!next) throw new Error("网址需要以 http:// 或 https:// 开头");
-    site.url = next;
+    nextUrl = normalizeUrl(String(patch.url));
+    if (!nextUrl) throw new Error("网址需要以 http:// 或 https:// 开头");
+    if (sites.some((s) => s.id !== site.id && (s.url === nextUrl || normalizeUrl(s.url) === nextUrl))) {
+      throw new Error(`该网址已存在：${nextUrl}`);
+    }
   }
+  if (patch.name !== undefined) site.name = String(patch.name).trim().slice(0, 60) || site.name;
+  if (nextUrl !== undefined) site.url = nextUrl;
   if (patch.type !== undefined) site.type = String(patch.type).trim().slice(0, 40);
   if (patch.note !== undefined) site.note = String(patch.note).trim().slice(0, 600);
   if (patch.tags !== undefined) site.tags = cleanTags(patch.tags);

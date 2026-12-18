@@ -47,7 +47,10 @@ export function getBooks(): Book[] {
 export function getCatalog(): CatalogEntry[] {
   if (catalogCache) return catalogCache;
   try {
-    catalogCache = JSON.parse(readFileSync(CATALOG_PATH, "utf8")) as CatalogEntry[];
+    const parsed = JSON.parse(readFileSync(CATALOG_PATH, "utf8")) as unknown;
+    catalogCache = Array.isArray(parsed)
+      ? parsed.filter((r): r is CatalogEntry => !!r && typeof r === "object")
+      : [];
   } catch {
     catalogCache = [];
   }
@@ -160,7 +163,8 @@ export function searchLibrary(query: string, slug?: string, limit = 6): { hits: 
     }
   }
   hits.sort((a, b) => b.score - a.score);
-  return { hits: hits.slice(0, Math.min(limit, 8)), terms };
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.min(Math.trunc(limit), 8)) : 0;
+  return { hits: hits.slice(0, cap), terms };
 }
 
 export function readChapter(slug: string, index: number, maxChars = 18000) {

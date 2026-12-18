@@ -19,7 +19,11 @@ export default defineTool({
       const ok = removeSiteByKey(target);
       return { ok, message: ok ? "已从书源库删除" : "没有找到这个书源（target 用 id 或 url）" };
     }
-    const site = updateSite(target, patch);
-    return site ? { ok: true, site } : { ok: false, message: "没有找到这个书源（target 用 id 或 url）" };
+    try {
+      const site = updateSite(target, patch);
+      return site ? { ok: true, site } : { ok: false, message: "没有找到这个书源（target 用 id 或 url）" };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   },
 });

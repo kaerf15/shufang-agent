@@ -5,10 +5,25 @@ export type ShelfMeta = { pins: string[]; groups: Record<string, string> };
 const FILE = process.env.SHELF_META_FILE || "/opt/shufang-agent-data/shelf-meta.json";
 
 export function getShelfMeta(): ShelfMeta {
-  try { if (existsSync(FILE)) { const d = JSON.parse(readFileSync(FILE, "utf8")); return { pins: Array.isArray(d.pins) ? d.pins : [], groups: d.groups && typeof d.groups === "object" ? d.groups : {} }; } } catch { /* ignore */ }
+  try {
+    if (existsSync(FILE)) {
+      const d = JSON.parse(readFileSync(FILE, "utf8")) as unknown;
+      if (d && typeof d === "object" && !Array.isArray(d)) {
+        const raw = d as { pins?: unknown; groups?: unknown };
+        const pins = Array.isArray(raw.pins)
+          ? [...new Set(raw.pins.filter((x): x is string => typeof x === "string" && x.length > 0))]
+          : [];
+        const groups: Record<string, string> = {};
+        if (raw.groups && typeof raw.groups === "object" && !Array.isArray(raw.groups)) {
+          for (const [k, v] of Object.entries(raw.groups)) if (typeof v === "string") groups[k] = v;
+        }
+        return { pins, groups };
+      }
+    }
+  } catch { /* ignore */ }
   return { pins: [], groups: {} };
 }
-function save(m: ShelfMeta) { try { mkdirSync(dirname(FILE), { recursive: true }); writeFileSync(FILE, JSON.stringify(m, null, 1), "utf8"); } catch { /* ignore */ } }
+function save(m: ShelfMeta) { mkdirSync(dirname(FILE), { recursive: true }); writeFileSync(FILE, JSON.stringify(m, null, 1), "utf8"); }
 
 export function updateShelfMeta(input: { action: "pin" | "unpin" | "group" | "move_top" | "move_bottom" | "ungroup"; slug: string; group?: string }): ShelfMeta {
   const m = getShelfMeta(); const { action, slug } = input;

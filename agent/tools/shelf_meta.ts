@@ -12,6 +12,10 @@ export default defineTool({
   execute({ action, slug, group }) {
     if (action === "list") return getShelfMeta();
     if (!slug) return { ok: false, error: "需要 slug" };
-    return { ok: true, meta: updateShelfMeta({ action, slug, group }) };
+    try {
+      return { ok: true, meta: updateShelfMeta({ action, slug, group }) };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   },
 });

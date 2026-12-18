@@ -11,6 +11,10 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, ms || 2200);
   }
   function haptic(ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) { } }
+  function errText(raw, fallback) {
+    var s = String(raw == null ? '' : raw).trim();
+    return /[\u4e00-\u9fff]/.test(s) ? s : fallback;
+  }
 
   /* ================= 导航 / 标签 ================= */
   var TABS = ['shelf', 'sources', 'assistant'];
@@ -40,6 +44,14 @@
     showTab(b.getAttribute('data-tab'), true);
   });
   window.addEventListener('hashchange', function () { showTab(tabFromHash(), false); });
+  function fillAsk(text) {
+    showTab('assistant', true);
+    setTimeout(function () {
+      var t = $('#ta'); if (!t) return;
+      if (text) { t.value = text; try { autosize(); updateSendBtn(); } catch (e) { } }
+      try { t.focus(); } catch (e) { }
+    }, 220);
+  }
 
   /* ================= 书架（列表 / 详情 / 阅读器 / 听书） ================= */
   var shelf = { books: [], loaded: false };
@@ -52,17 +64,31 @@
   }
   function loadBooks() {
     fetch('eve/v1/web/books').then(function (r) { return r.json(); }).then(function (d) {
-      shelf.books = d.books || []; shelf.loaded = true; renderBooks();
+      shelf.books = d.books || []; shelf.loaded = true; renderBooks(); renderSuggest();
       if (typeof refreshOffShelf === 'function') refreshOffShelf();
       if (typeof renderChat === 'function') renderChat();
-    }).catch(function (e) { $('#bookList').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
+    }).catch(function () {
+      $('#bookList').innerHTML = '';
+      var eb = $('#bookEmpty'); if (!eb) return;
+      eb.hidden = false;
+      eb.innerHTML = '<div class="empty-title">书架没加载出来</div><div class="empty-desc">请检查网络后再试</div>';
+    });
   }
   function renderBooks() {
     var kw = ($('#bookSearch').value || '').trim().toLowerCase();
     var arr = shelf.books.filter(function (b) { return !kw || (b.title + ' ' + b.author).toLowerCase().indexOf(kw) >= 0; });
     $('#bookCount').textContent = (kw ? '找到 ' + arr.length + ' 本' : '共 ' + shelf.books.length + ' 本');
     $('#bookEmpty').hidden = arr.length > 0;
-    if (!arr.length) { $('#bookList').innerHTML = ''; return; }
+    if (!arr.length) {
+      $('#bookList').innerHTML = '';
+      var eb = $('#bookEmpty');
+      if (!shelf.books.length) {
+        eb.innerHTML = '<div class="empty-title">书架还是空的</div><div class="empty-desc">可以看书、听书，也能让 AI 帮你找书、加书、整书架。</div><div class="empty-actions"><button class="linkbtn pill" type="button" data-go="assistant">去问 AI 找书</button><button class="linkbtn pill" type="button" data-go="sources">记一个书源</button></div>';
+      } else {
+        eb.innerHTML = '没有找到匹配的书<br><span class="empty-desc">换个关键词试试</span>';
+      }
+      return;
+    }
     var h = '<div class="book-list">';
     for (var i = 0; i < arr.length; i++) {
       var b = arr[i], p = progress[b.slug];
@@ -78,9 +104,14 @@
     $('#bookList').innerHTML = h;
   }
   $('#bookSearch').addEventListener('input', renderBooks);
-  var shelfAsk = $('#shelfAsk'); if (shelfAsk) shelfAsk.onclick = function () { showTab('assistant', true); setTimeout(function () { try { $('#ta').focus(); } catch (e) { } }, 200); };
+  var shelfAsk = $('#shelfAsk'); if (shelfAsk) shelfAsk.onclick = function () { fillAsk(''); };
   $('#bookList').addEventListener('click', function (e) {
     var r = e.target.closest('.book-row'); if (r) openBook(r.getAttribute('data-slug'));
+  });
+  $('#bookEmpty').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-go]'); if (!b) return;
+    if (b.getAttribute('data-go') === 'assistant') fillAsk('');
+    else showTab('sources', true);
   });
 
   /* ---------- 上架 / 下架（用户自己在 App 里操作，不用经过 AI） ---------- */
@@ -111,8 +142,8 @@
   async function shelfAction(kind, slug) {
     try {
       var d = await postMsg('eve/v1/web/books/' + kind, { slug: slug });
-      if (!d || d.__error || d.ok === false) { toast((d && (d.error || d.message)) || '操作没成功，请再试一次'); return; }
-      toast(kind === 'off' ? '已下架，可在书架底部「已下架」恢复' : '已重新上架');
+      if (!d || d.__error || d.ok === false) { toast(errText(d && (d.error || d.message), '操作没成功，请再试一次')); return; }
+      toast(kind === 'off' ? '已下架，可在书架底部的「已下架」里恢复' : '已重新上架');
       await loadBooks();
       if ($('#offSheet').classList.contains('on')) renderOffSheet();
       if (kind === 'off') closePage();
@@ -141,9 +172,9 @@
   function openBook(slug) {
     stopTTS(); teardownStream(); reader.view = 'detail'; tocLimit = 200;
     fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) {
-      if (b.error) { toast(b.error); return; }
+      if (b.error) { toast(errText(b.error, '没找到这本书')); return; }
       reader.book = b; reader.index = -1; reader.chapter = null; reader.stream = null; pageOpen(); renderDetail();
-    }).catch(function (e) { toast('加载失败：' + e.message); });
+    }).catch(function () { toast('这本书暂时打不开，请稍后再试'); });
   }
   function coverHtml(b, cls) {
     return '<div class="' + cls + '" style="--g1:' + esc(b.g1) + ';--g2:' + esc(b.g2) + '">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="">' : '<span>' + esc(b.title) + '</span>') + '</div>';
@@ -158,6 +189,7 @@
       '<div class="detail-info"><h1>' + esc(b.title) + '</h1><p class="detail-author">' + esc(b.author) + '</p>' +
       '<div class="detail-chips"><span>' + b.chapters + ' 节</span><span>' + b.wan + ' 万字</span>' + (b.status ? '<span>' + esc(b.status) + '</span>' : '') + '</div></div></section>' +
       '<div class="detail-actions"><button class="bigbtn" id="btnContinue">' + (p ? '继续阅读 · 第 ' + (cur + 1) + ' 节' : '开始阅读') + '</button><button class="bigbtn ghost" id="btnEditBook">编辑</button></div>' +
+      '<p class="detail-edit-hint">点「编辑」可改书名、封面、章节，也能拖动调整章节顺序。</p>' +
       (b.desc ? '<p class="detail-desc">' + esc(b.desc) + '</p>' : '') +
       '<div class="detail-danger"><button id="btnShelfOff">下架这本书</button></div>' +
       '<div class="section-head"><span>目录 · 共 ' + b.chapters + ' 节</span><span class="hint">' + (p ? '上次读到第 ' + (cur + 1) + ' 节' : '还没开始读') + '</span></div>' +
@@ -225,7 +257,7 @@
           pageView.scrollTop = Math.max(0, Math.min(max, sec.offsetTop + frac * sec.offsetHeight - 110));
         });
       }
-    } catch (e) { toast('章节加载失败：' + e.message); }
+    } catch (e) { toast('章节加载失败：' + errText(e.message, '请检查网络后再试')); }
   }
   function setupObserver() {
     var sentinel = $('#rdSentinel'); if (!sentinel) return;
@@ -278,7 +310,8 @@
     var idx = sizes.indexOf(reader.fs); reader.fs = sizes[(idx + 1) % sizes.length];
     try { localStorage.setItem('shudan.fs', String(reader.fs)); } catch (e) { }
     var art = $('#readerArticle'); if (art) art.style.fontSize = reader.fs + 'px';
-    toast('字号 ' + reader.fs + 'px');
+    var names = { '15.5': '小号', '17': '较小', '18.5': '标准', '20': '大号', '22': '特大' };
+    toast('字号已切换为：' + (names[String(reader.fs)] || '新字号'));
   });
 
   /* ---------- 顶部「目录」抽屉：随时跳章 ---------- */
@@ -372,7 +405,7 @@
         '<div class="be-cover">' + (b.cover ? '<img src="' + esc(b.cover) + '" alt="">' : '<div class="detail-cover">' + esc(b.title) + '</div>') +
         '<div class="be-cover-btns"><label class="lch-cache">从相册选图<input type="file" id="beCoverFile" accept="image/*" style="display:none"></label>' +
         '<button class="lch-cache" id="beAiCover">让 AI 重画封面</button></div></div>' +
-        '<div class="toc-more"><button class="linkbtn" id="beToChapters">编辑章节（标题 / 正文 / 插图 / 排序）›</button></div>';
+        '<div class="toc-more"><button class="linkbtn" id="beToChapters">编辑章节：标题、正文、插图与排序 ›</button></div>';
     } else {
       var n = b.toc.length, end = Math.min(n, beLimit), rows = '';
       for (var i = 0; i < end; i++) {
@@ -380,6 +413,7 @@
           '<button class="lch-cache" data-mv="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
           '<button class="lch-cache" data-mv="down" data-i="' + i + '"' + (i === n - 1 ? ' disabled' : '') + '>↓</button></div>';
       }
+      h += '<div class="edit-note"><b>历史版本 / 回滚</b><span>这里暂时没有直接回滚按钮。每次保存前都会自动留一份快照（最近 30 份）；想恢复旧版本，可以到「助手」对 AI 说「列出《' + esc(b.title) + '》的历史版本」或「把《' + esc(b.title) + '》回滚到上一版」。</span><button class="linkbtn" type="button" id="beToHistory">去助手说 ›</button></div>';
       h += '<div class="section-head"><span>章节 · 共 ' + n + ' 节</span><span class="hint">拖 ☰ 或长按拖动排序 · ↑↓ 微调</span></div><div class="group">' + rows + '</div>';
       if (n > end) h += '<div class="toc-more"><button class="linkbtn" id="beMore">显示更多章节（还有 ' + (n - end) + ' 节）</button></div>';
       h += '<div class="toc-more"><button class="linkbtn" id="beToInfo">‹ 返回书籍信息</button></div>';
@@ -388,8 +422,7 @@
     if (beMode === 'info') {
       var cf = $('#beCoverFile'); if (cf) cf.onchange = uploadCover;
       var ai = $('#beAiCover'); if (ai) ai.onclick = function () {
-        var t = reader.book.title; closeBookEdit(); closePage(); showTab('assistant', true);
-        setTimeout(function () { var ta = $('#ta'); if (ta) { ta.value = '给《' + t + '》用多米重新画一张封面，风格是：'; ta.focus(); autosize(); updateSendBtn(); } }, 250);
+        var t = reader.book.title; closeBookEdit(); closePage(); fillAsk('给《' + t + '》重新画一张封面，风格是：');
       };
       var to = $('#beToChapters'); if (to) to.onclick = function () { beMode = 'chapters'; renderBookEdit(); };
     } else {
@@ -398,13 +431,17 @@
       $$('#beBody [data-mv]').forEach(function (btn) { btn.onclick = function () { moveChapter(parseInt(btn.getAttribute('data-i'), 10), btn.getAttribute('data-mv') === 'up' ? -1 : 1); }; });
       var more = $('#beMore'); if (more) more.onclick = function () { beLimit += 150; renderBookEdit(); };
       var back = $('#beToInfo'); if (back) back.onclick = function () { beMode = 'info'; renderBookEdit(); };
+      var hist = $('#beToHistory'); if (hist) hist.onclick = function () {
+        var t = reader.book.title; closeChapterEdit(); closeBookEdit(); closePage();
+        fillAsk('列出《' + t + '》的历史版本，我想回滚到之前的版本。');
+      };
     }
   }
   async function saveBookInfo() {
     var b = reader.book; if (!b) return;
     var chips = ($('#beChips').value || '').split(/[,，]/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length; });
     var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, title: $('#beName').value.trim(), author: $('#beAuthor').value.trim(), desc: $('#beDesc').value, chips: chips });
-    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '保存没成功，请再试一次'); return; }
+    if (!d || d.__error || d.ok === false) { toast(errText(d && d.error, '保存没成功，请再试一次')); return; }
     afterBookEdit('已保存');
   }
   async function uploadCover(e) {
@@ -412,14 +449,14 @@
     var fd = new FormData(); fd.append('slug', reader.book.slug); fd.append('kind', 'cover'); fd.append('file', f);
     try {
       var r = await fetch('eve/v1/web/book/art', { method: 'POST', body: fd }); var d = await r.json();
-      if (!r.ok || d.error) { toast(d.error || '封面保存失败'); return; }
+      if (!r.ok || d.error) { toast(errText(d.error, '封面没保存成功，请再试一次')); return; }
       afterBookEdit('封面已更新');
-    } catch (err) { toast('封面保存失败'); }
+    } catch (err) { toast('封面没保存成功，请检查网络后再试'); }
   }
   async function moveChapterTo(from, to) {
     var b = reader.book; if (!b) return; if (to < 0 || to >= b.toc.length || to === from) return;
     var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, moveChapter: { from: from, to: to } });
-    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '调整没成功'); return; }
+    if (!d || d.__error || d.ok === false) { toast(errText(d && d.error, '顺序没调好，请再试一次')); return; }
     await reloadBookToc(); beMode = 'chapters'; renderBookEdit(); toast('顺序已调整'); haptic(8);
   }
   function moveChapter(i, dir) { moveChapterTo(i, i + dir); }
@@ -483,7 +520,7 @@
     var b = reader.book; if (!b || ceIndex < 0) return;
     var title = $('#ceTitle').value.trim();
     var d = await postMsg('eve/v1/web/book/edit', { slug: b.slug, chapter: { index: ceIndex, title: title, replaceText: $('#ceText').value } });
-    if (!d || d.__error || d.ok === false) { toast((d && d.error) || '保存没成功，请再试一次'); return; }
+    if (!d || d.__error || d.ok === false) { toast(errText(d && d.error, '保存没成功，请再试一次')); return; }
     await reloadBookToc(); closeChapterEdit(); beMode = 'chapters'; renderBookEdit(); toast('章节已保存');
   }
   async function uploadChapterImg(e) {
@@ -491,9 +528,9 @@
     var fd = new FormData(); fd.append('slug', reader.book.slug); fd.append('kind', 'illustration'); fd.append('index', String(ceIndex)); fd.append('file', f);
     try {
       var r = await fetch('eve/v1/web/book/art', { method: 'POST', body: fd }); var d = await r.json();
-      if (!r.ok || d.error) { toast(d.error || '插图保存失败'); return; }
+      if (!r.ok || d.error) { toast(errText(d.error, '插图没保存成功，请再试一次')); return; }
       await reloadBookToc(); var info = $('#ceImgInfo'); if (info) info.textContent = '插图已更新'; toast('插图已更新');
-    } catch (err) { toast('插图保存失败'); }
+    } catch (err) { toast('插图没保存成功，请检查网络后再试'); }
   }
   $('#beClose').addEventListener('click', closeBookEdit);
   $('#beBackdrop').addEventListener('click', closeBookEdit);
@@ -521,7 +558,7 @@
     tts.bar.innerHTML = '<button id="ttsPrev" aria-label="上一段">‹</button>' +
       '<button id="ttsPlay" class="play" aria-label="播放或暂停">' + (tts.loading ? '…' : (tts.playing ? '❚❚' : '▶')) + '</button>' +
       '<button id="ttsNext" aria-label="下一段">›</button>' +
-      '<div class="tts-info"><b>' + (tts.loading ? '正在合成语音…' : '听书' + (tts.mode === 'cast' ? ' · 多角色' : '') + ' · 第 ' + (tts.idx + 1) + ' / ' + tts.chunks + ' 段') + '</b><small>' + esc(tts.title || '') + '</small></div>' +
+      '<div class="tts-info"><b>' + (tts.loading ? '正在准备语音…' : '听书' + (tts.mode === 'cast' ? ' · 多角色' : '') + ' · 第 ' + (tts.idx + 1) + ' / ' + tts.chunks + ' 段') + '</b><small>' + esc(tts.title || '') + '</small></div>' +
       '<button class="vbtn" id="ttsPick">选章</button>' +
       '<button class="rbtn" id="ttsRate">' + rateTxt + '</button>' +
       '<button id="ttsClose" aria-label="关闭">✕</button>';
@@ -556,7 +593,7 @@
         if (!tts.active) return;
         if (tts.mode === 'cast' && !tts.castFallbackDone) {
           tts.castFallbackDone = true; var idx = tts.index;
-          toast('这一章的多角色语音暂时用不了，已换成单音色朗读');
+          toast('这一章的多角色朗读暂时用不了，已换成普通朗读');
           stopTTS(); startTTS(idx, true); return;
         }
         tts.loading = false; tts.playing = false; ttsRenderBar(); toast('语音加载失败，点 ▶ 重试');
@@ -607,7 +644,7 @@
       if (!tts.chunks) throw new Error('本章没有可朗读的内容');
       ttsPlaySeg();
       autoPrefetchNext(i);
-    } catch (e) { if (tts.active) { toast('听书准备失败：' + e.message); stopTTS(); } }
+    } catch (e) { if (tts.active) { toast('听书没准备好：' + errText(e.message, '请稍后再试')); stopTTS(); } }
   }
 
   /* ---------- 听书设置：选音色 / 选章节 / 提前生成（缓存）音频 ---------- */
@@ -647,15 +684,15 @@
     var end = Math.min(b.toc.length, listenStart + listenLimit);
     for (var i = listenStart; i < end; i++) {
       var ch = chOfToc(b.toc[i]); var c = listenCache[ch];
-      var sub = c ? ('已预生成 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '未预生成';
-      var busy = false, cls = '', btnTxt = '预生成';
+      var sub = c ? ('已生成 ' + c.files + ' 段 · ' + (c.bytes / 1048576).toFixed(1) + ' MB') : '还没生成';
+      var busy = false, cls = '', btnTxt = '提前生成';
       if (job) {
         var jc = null; for (var j = 0; j < job.chapters.length; j++) if (job.chapters[j].i === i) { jc = job.chapters[j]; break; }
         if (jc) {
           if (jc.state === 'running') { busy = true; btnTxt = '生成中'; sub = '正在生成 ' + jc.done + ' / ' + (jc.chunks || '…') + ' 段'; }
           else if (jc.state === 'pending') { busy = true; btnTxt = '排队中'; sub = '等待生成…'; }
-          else if (jc.state === 'done') { sub = '已预生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已完成'; }
-          else if (jc.state === 'error') { sub = '生成失败：' + (jc.error || ''); }
+          else if (jc.state === 'done') { sub = '已生成 ' + jc.done + ' 段 ✓'; cls = ' done'; btnTxt = '已完成'; }
+          else if (jc.state === 'error') { sub = '生成失败：' + errText(jc.error, '请稍后重试'); }
         }
       }
       rows += '<div class="lch-row"><div class="lch-main" data-play="' + i + '"><div class="lch-title' + (i === (tts.active ? tts.index : reader.index) ? ' cur' : '') + '">' + (i + 1) + '. ' + esc(b.toc[i].t) + '</div><div class="lch-sub">' + esc(sub) + '</div></div>' +
@@ -672,10 +709,10 @@
     try {
       var r = await fetch('eve/v1/web/tts/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: reader.book.slug, chapters: indices, voice: tts.voice }) });
       var d = await r.json();
-      if (d.error || !d.job) { if (!silent) toast('预生成失败：' + (d.error || ('HTTP ' + r.status))); return; }
+      if (d.error || !d.job) { if (!silent) toast('提前生成失败：' + errText(d.error, '请稍后再试')); return; }
       listenJob = d.job;
       if (!silent) { renderListenChapters(); pollListenJob(d.job.id, true); }
-    } catch (e) { if (!silent) toast('预生成失败：' + ((e && e.message) || e)); }
+    } catch (e) { if (!silent) toast('提前生成失败，请检查网络后再试'); }
   }
   function pollListenJob(id, notify) {
     if (listenJobTimer) clearTimeout(listenJobTimer);
@@ -687,7 +724,7 @@
         if (j.state === 'running') { pollListenJob(id, notify); return; }
         listenJobTimer = null;
         refreshListenCache();
-        if (notify) { var okCh = (j.chapters || []).filter(function (c) { return c.state === 'done'; }).length; var bad = (j.chapters || []).filter(function (c) { return c.state === 'error'; }).length; toast('音频预生成完成：' + okCh + ' 章' + (bad ? '，失败 ' + bad + ' 章' : '')); }
+        if (notify) { var okCh = (j.chapters || []).filter(function (c) { return c.state === 'done'; }).length; var bad = (j.chapters || []).filter(function (c) { return c.state === 'error'; }).length; toast('音频生成完成：' + okCh + ' 章' + (bad ? '，失败 ' + bad + ' 章' : '')); }
       }).catch(function () { pollListenJob(id, notify); });
     }, 1800);
   }
@@ -706,7 +743,7 @@
     fetch('eve/v1/web/sites').then(function (r) { return r.json(); }).then(function (d) {
       sites.list = d.sites || []; sites.loaded = true; renderSites();
       if (!sites.list.length) { $('#siteEmpty').hidden = false; } else { $('#siteEmpty').hidden = true; }
-    }).catch(function (e) { $('#siteList').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>'; });
+    }).catch(function () { $('#siteList').innerHTML = '<div class="empty">书源没加载出来，请检查网络后再试</div>'; });
   }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
   function renderSites() {
@@ -714,10 +751,10 @@
     var arr = sites.list.filter(function (s) {
       return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
     });
-    $('#siteCount').textContent = (kw ? '找到 ' + arr.length + ' 个' : '共 ' + sites.list.length + ' 个');
+    $('#siteCount').textContent = (kw ? '找到 ' + arr.length + ' 个书源' : '共 ' + sites.list.length + ' 个书源');
     $('#siteEmpty').hidden = arr.length > 0 || sites.list.length === 0;
     if (sites.list.length === 0) { $('#siteList').innerHTML = ''; return; }
-    if (!arr.length) { $('#siteList').innerHTML = '<div class="empty">没有匹配的书源</div>'; return; }
+    if (!arr.length) { $('#siteList').innerHTML = '<div class="empty">没有找到匹配的书源<br><span class="empty-desc">换个关键词试试</span></div>'; return; }
     var h = '<div class="group">';
     for (var i = 0; i < arr.length; i++) {
       var s = arr[i];
@@ -793,9 +830,9 @@
     fetch('eve/v1/web/sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (d.error) { toast(d.error); return; }
-        closeSheet(); loadSites(); toast('已记进书源库');
-      }).catch(function (e) { toast('保存失败：' + e.message); });
+        if (d.error) { toast(errText(d.error, '保存没成功，请再试一次')); return; }
+        closeSheet(); loadSites(); toast('已存到书源');
+      }).catch(function () { toast('保存没成功，请检查网络后再试'); });
   });
 
   /* ================= 助手 ================= */
@@ -810,23 +847,27 @@
   function persistChat() {
     try { localStorage.setItem('shufang.agent.v4', JSON.stringify({ sid: chat.sid, msgs: chat.msgs.slice(-80), base: chat.base })); } catch (e) { }
   }
-  var SUGGS = [
-    ['推荐几本母子纯爱、结局好的书', '从书架 54 本里挑，带理由'],
-    ['《仙母种情录》讲了什么？', '搜全书内容，带章节出处'],
-    ['书源库里有哪些找书的网站？', '查你记录过的书源'],
-    ['帮我上网找《江山风月剑》', '联网搜索，看有没有别的版本']
-  ];
+  function quickPrompts() {
+    var first = shelf.books && shelf.books[0];
+    var t = first ? first.title : '';
+    return [
+      '帮我推荐一本适合现在看的书',
+      t ? '《' + t + '》讲了什么？带章节出处' : '书架上哪本书值得先看？',
+      t ? '帮我把《' + t + '》的封面换一张' : '我想给一本书改书名、换封面',
+      t ? '把《' + t + '》置顶，再帮我整理下书架' : '帮我整理一下书架：把常看的书置顶'
+    ];
+  }
   function renderSuggest() {
-    var h = '';
-    for (var i = 0; i < SUGGS.length; i++) {
-      h += '<button class="sugg" data-i="' + i + '"><span><b>' + esc(SUGGS[i][0]) + '</b><small>' + esc(SUGGS[i][1]) + '</small></span>' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>';
+    var arr = quickPrompts(), h = '';
+    for (var i = 0; i < arr.length; i++) {
+      h += '<button class="sugg" type="button" data-i="' + i + '">' + esc(arr[i]) + '</button>';
     }
     $('#suggest').innerHTML = h;
   }
   $('#suggest').addEventListener('click', function (e) {
     var b = e.target.closest('.sugg'); if (!b) return;
-    sendMessage(SUGGS[+b.getAttribute('data-i')][0]);
+    var arr = quickPrompts(), p = arr[+b.getAttribute('data-i')];
+    if (p) fillAsk(p);
   });
 
   function inlineFmt(s) {
@@ -922,20 +963,20 @@
     if (!tl.length && !hasT) return '';
     var parts = [];
     if (m.thinkMs != null) parts.push('思考 ' + fmtSec(m.thinkMs));
-    if (tl.length) parts.push(tl.length + ' 步工具');
+    if (tl.length) parts.push(tl.length + ' 步');
     if (m.durMs != null && !pending) parts.push('总耗时 ' + fmtSec(m.durMs));
     var sum = '执行时间线' + (parts.length ? ' · ' + parts.join(' · ') : '');
     var body = '';
     for (var i = 0; i < tl.length; i++) {
       var it = tl[i];
-      var nm = (typeof TOOL_LABELS !== 'undefined' && TOOL_LABELS[it.name]) ? String(TOOL_LABELS[it.name]).replace('…', '') : (it.name || '处理');
+      var nm = (typeof TOOL_LABELS !== 'undefined' && TOOL_LABELS[it.name]) ? String(TOOL_LABELS[it.name]).replace('…', '') : '处理';
       var detail = '';
       if (it.input) detail += '<div class="tl-kv"><span class="tl-k">参数</span><span class="tl-v">' + esc(it.input) + '</span></div>';
       if (it.output) detail += '<div class="tl-kv"><span class="tl-k">结果</span><span class="tl-v">' + esc(it.output) + '</span></div>';
-      if (!detail) detail = '<div class="tl-kv"><span class="tl-k">说明</span><span class="tl-v">' + (it.ms == null ? '执行中…' : '（无参数 / 结果摘要）') + '</span></div>';
+      if (!detail) detail = '<div class="tl-kv"><span class="tl-k">说明</span><span class="tl-v">' + (it.ms == null ? '执行中…' : '（没有记录详情）') + '</span></div>';
       body += '<details class="tl-step"><summary class="tl-item"><span class="tl-dot' + (it.ok === false ? ' bad' : '') + '"></span><span class="tl-name">' + esc(nm) + '</span><span class="tl-ms">' + (it.ms != null ? fmtSec(it.ms) : '…') + '</span><span class="tl-caret">▸</span></summary><div class="tl-detail">' + detail + '</div></details>';
     }
-    return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有工具调用</span></div>') + '<div class="tl-tip">点任意一步可看参数 / 结果摘要</div></div></details>';
+    return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有额外操作</span></div>') + '<div class="tl-tip">点任意一步可看详情</div></div></details>';
   }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
@@ -944,7 +985,7 @@
       if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
       return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     }
-    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">（没有返回内容）</span>') + '</div></div>';
+    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">这次没有返回内容，可以再问一次</span>') + '</div></div>';
   }
   function renderChat() {
     var empty = chat.msgs.length === 0;
@@ -969,7 +1010,7 @@
   }
   function lastPending() { for (var i = chat.msgs.length - 1; i >= 0; i--) if (chat.msgs[i].role === 'assistant' && chat.msgs[i].pending) return chat.msgs[i]; return null; }
 
-  var TOOL_LABELS = { list_books: '翻书单…', search_library: '翻书里找…', read_chapter: '读原文…', search_catalog: '查书目录…', web_search: '联网搜…', list_sites: '查书源库…', add_site: '记书源…', manage_book: '整理书架…', edit_book: '改书…', manage_site: '改书源…', generate_image: '画图…' };
+  var TOOL_LABELS = { list_books: '翻书单…', search_library: '翻书里找…', read_chapter: '读原文…', search_catalog: '查书目录…', web_search: '联网搜…', list_sites: '查书源…', add_site: '记书源…', manage_book: '整理书架…', edit_book: '改书…', manage_site: '改书源…', generate_image: '画图…' };
 
   /* ================= 真正的流式输出：eve NDJSON follow 流 =================
      逐行读取 GET /eve/v1/session/:id/stream?follow=true：
@@ -1074,9 +1115,10 @@
       if (d.outcome === 'completed') {
         var ids = Array.isArray(d.reply) ? d.reply : [], text = '';
         for (var k = 0; k < ids.length; k++) { var part = ctrl.parts[ids[k]]; if (part && typeof part.value === 'string') text += part.value; }
-        p.pending = false; p.content = text.trim() || (p.liveText || '').trim() || '（没有返回内容）'; delete p.liveText;
+        p.pending = false; p.content = text.trim() || (p.liveText || '').trim() || '这次没有返回内容，可以再问一次'; delete p.liveText;
       } else {
-        p.pending = false; p.content = '⚠ 这轮没有完成：' + (d.error || d.reason || d.outcome || 'failed'); delete p.liveText;
+        var why = errText(d.error || d.reason, '');
+        p.pending = false; p.content = '⚠ 这次没有回答完' + (why ? '：' + why : '，请再问一次'); delete p.liveText;
       }
       chat.base = ctrl.seenSettled; chat.pendingStatus = ''; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.tool = null;
       if (state.tab !== 'assistant') chat.unseen = true;
@@ -1105,7 +1147,7 @@
     resetLive(ctrl); renderChat(); scrollChatBottom();
     try {
       var r = await fetch('eve/v1/session/' + encodeURIComponent(ctrl.sid) + '/stream?follow=true', { headers: { 'Accept': 'application/x-ndjson' }, signal: ctrl.abort.signal });
-      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) failAllPending('会话已过期，请再发一次'); return; }
+      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) failAllPending('连接已过期，请再发一次'); return; }
       if (!r.ok || !r.body) throw new Error('stream HTTP ' + r.status);
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
       while (true) {
@@ -1142,7 +1184,7 @@
     chat.pendingStatus = '正在停止…'; renderChat();
     try {
       await fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    } catch (e) { toast('停止失败：' + ((e && e.message) || e)); }
+    } catch (e) { toast('没能停下来，请稍后再试'); }
   }
   async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
@@ -1157,7 +1199,7 @@
       if (!chat.sid) {
         chat.base = 0;
         res = await postMsg('eve/v1/session', { message: text });
-        if (res.__expired || res.__error) throw new Error(res.__error || '创建会话失败');
+        if (res.__expired || res.__error) throw new Error(errText(res.__error, '消息没发出去，请再试一次'));
         chat.sid = res.sessionId;
       } else {
         res = await postMsg('eve/v1/session/' + encodeURIComponent(chat.sid), { message: text });
@@ -1165,11 +1207,11 @@
           chat.sid = null; chat.base = 0;
           res = await postMsg('eve/v1/session', { message: text });
         }
-        if (res.__error || res.__expired) throw new Error(res.__error || '发送失败');
+        if (res.__error || res.__expired) throw new Error(errText(res.__error, '消息没发出去，请再试一次'));
         if (res.sessionId) chat.sid = res.sessionId;
       }
       persistChat(); ensureStream();
-    } catch (e) { failAllPending(String((e && e.message) || e)); }
+    } catch (e) { failAllPending(errText(e && e.message, '消息没发出去，请检查网络后再试')); }
   }
 
   var ta = $('#ta');
@@ -1206,7 +1248,7 @@
     if (recording) { try { rec.stop(); } catch (e) { } return; }
     if (!window.isSecureContext) {
       var httpsUrl = 'https://43.156.152.70.sslip.io/books/agent/';
-      if (confirm('语音输入需要 HTTPS 才能用麦克风（当前是不安全地址）。\n\n用安全地址重新打开？\n' + httpsUrl)) location.href = httpsUrl;
+      if (confirm('语音输入需要安全连接才能用麦克风，当前页面不是安全连接。\n\n换到安全地址重新打开？\n' + httpsUrl)) location.href = httpsUrl;
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
@@ -1222,7 +1264,7 @@
       rec.onstop = async function () {
         recording = false; if (recTimer) { clearInterval(recTimer); recTimer = null; }
         micBtn.classList.remove('rec'); micBtn.innerHTML = micHTML; stopStream();
-        ta.placeholder = micPh || '问点什么…';
+        ta.placeholder = micPh || '想找什么书？或问点剧情…';
         if (!chunks.length) { toast('没录到声音'); return; }
         var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         if (blob.size < 800) { toast('太短了，再说一次'); return; }
@@ -1232,16 +1274,16 @@
           var fd = new FormData(); fd.append('file', blob, 'voice.' + ext);
           var r = await fetch('eve/v1/web/asr', { method: 'POST', body: fd });
           var j = await r.json();
-          if (!r.ok || j.error || !j.text) { toast(j.error || '没听清，再说一次'); return; }
+          if (!r.ok || j.error || !j.text) { toast(errText(j.error, '没听清，再说一次')); return; }
           ta.value = j.text; autosize(); updateSendBtn();
           sendMessage(j.text);
         } catch (e) { toast('语音识别没成功，请再试一次'); }
-        finally { setMicBusy(false); ta.placeholder = micPh || '问点什么…'; }
+        finally { setMicBusy(false); ta.placeholder = micPh || '想找什么书？或问点剧情…'; }
       };
       rec.start(); recording = true; recStart = Date.now(); micPh = ta.placeholder;
       micBtn.classList.add('rec'); micBtn.textContent = '■';
       recTimer = setInterval(tickRec, 500);
-    } catch (e) { stopStream(); recording = false; toast('无法使用麦克风，请在浏览器里允许麦克风权限'); }
+    } catch (e) { stopStream(); recording = false; toast('麦克风没开成，请在浏览器里允许麦克风权限后再试'); }
   }
   micBtn.addEventListener('click', toggleMic);
 
@@ -1279,8 +1321,8 @@
     var show = state.tab !== 'assistant' && (chat.busy || chat.unseen);
     pill.hidden = !show;
     if (!show) return;
-    if (chat.unseen && !chat.busy) { pill.classList.add('done'); pill.innerHTML = '✦ AI 回答好了 · 点看'; }
-    else { pill.classList.remove('done'); pill.innerHTML = '<span class="spin"></span>AI 正在回答 · 点看'; }
+    if (chat.unseen && !chat.busy) { pill.classList.add('done'); pill.innerHTML = '✦ AI 回答好了 · 点这里看'; }
+    else { pill.classList.remove('done'); pill.innerHTML = '<span class="spin"></span>AI 正在回答 · 点这里看'; }
   }
   var aiPillEl = $('#aiPill');
   if (aiPillEl) aiPillEl.addEventListener('click', function () { showTab('assistant', true); });

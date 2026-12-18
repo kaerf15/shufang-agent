@@ -9,13 +9,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="书架">
-<meta name="description" content="书架：个人在手机上看书、听书、向 AI 提问的轻应用。">
+<meta name="description" content="个人手机书架：可以看书、听书，也能让 AI 帮你找书、改书、整书架。">
 <title>书架</title>
 <link rel="manifest" href="eve/v1/web/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/books/assets/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/books/assets/icons/favicon.png">
 <link rel="stylesheet" href="eve/v1/web/app.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"书架","applicationCategory":"BooksApplication","operatingSystem":"iOS, Android（PWA）","inLanguage":"zh-CN","description":"个人书架：在手机上看书、听书、向 AI 提问。","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"书架","applicationCategory":"BooksApplication","operatingSystem":"iOS, Android（PWA）","inLanguage":"zh-CN","description":"个人手机书架：可以看书、听书，也能让 AI 帮你找书、改书、整书架。","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}</script>
 </head>
 <body>
 <div id="app">
@@ -32,10 +32,19 @@
   <main id="main">
     <!-- 书架 -->
     <section class="tab" id="tab-shelf">
-      <div class="tip" id="shelfTip" hidden><span>第一次用？点书就能看；下滑自动读下一章；右上角「目录」跳章；右下角可问 AI 或听书。把本页「添加到主屏幕」还能当 App 用。</span><button id="shelfTipClose" aria-label="知道了">✕</button></div>
+      <div class="shelf-intro" id="shelfIntro">
+        <b>你的个人手机书架</b>
+        <span>看书、听书，还能让 AI 帮你找书、改书、整书架。</span>
+      </div>
+      <div class="tip" id="shelfTip" hidden>
+        <div class="tip-head"><b>第一次用书架？</b><button id="shelfTipClose" type="button">知道了</button></div>
+        <p>点开一本书就能看：下滑自动读下一章，右上角「目录」跳章，右下角可听书、问 AI。</p>
+        <p>想改书名、封面、章节或顺序，进书的详情页点「编辑」。</p>
+        <p class="tip-more">想当 App 用？在浏览器菜单里选「添加到主屏幕」。</p>
+      </div>
       <button class="ai-bar" id="shelfAsk">
         <span class="ai-orb"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2.5c.4 0 .8.3.9.8l1.5 4.7a1 1 0 0 0 .6.6l4.7 1.5a1 1 0 0 1 0 1.8l-4.7 1.5a1 1 0 0 0-.6.6l-1.5 4.7a1 1 0 0 1-1.8 0l-1.5-4.7a1 1 0 0 0-.6-.6l-4.7-1.5a1 1 0 0 1 0-1.8l4.7-1.5a1 1 0 0 0 .6-.6l1.5-4.7c.1-.5.5-.8.9-.8z"/></svg></span>
-        <span class="ai-txt"><b>问 AI：想看什么、想找什么书？</b><small>聊剧情、找书、配封面、记书源，都可以</small></span>
+        <span class="ai-txt"><b>让 AI 帮你找书、改书、整书架</b><small>也可以聊剧情、查原文、配封面、记书源</small></span>
         <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
       </button>
       <div class="searchbar">
@@ -56,7 +65,7 @@
       </div>
       <div class="section-head"><span id="siteCount">书源</span><span class="hint">记下有书的网站，随时翻，助手也查得到</span></div>
       <div id="siteList"></div>
-      <div class="empty" id="siteEmpty" hidden>还没有记录网站<br><button class="linkbtn" id="emptyAdd">＋ 记一个网站</button></div>
+      <div class="empty" id="siteEmpty" hidden>还没有记下找书的网站<br><button class="linkbtn" id="emptyAdd">＋ 记一个网站</button></div>
     </section>
 
     <!-- 助手 -->
@@ -66,15 +75,18 @@
           <div class="hero">
             <div class="hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5z"/><path d="M4 21a2.5 2.5 0 0 1 2.5-2.5H20"/><path d="M9 8h7M9 11.5h4"/></svg></div>
             <h2>书架助手</h2>
-            <p>DeepSeek Flash · 问剧情、查原文、找书、记书源</p>
+            <p>问剧情、查原文、找书、改书、整书架，都可以</p>
           </div>
-          <div class="suggest" id="suggest"></div>
+          <div class="try">
+            <div class="try-head"><span>试试这样问</span><small>点一下填入输入框，可以改完再发</small></div>
+            <div class="suggest" id="suggest"></div>
+          </div>
         </div>
         <div id="msgs"></div>
       </div>
       <div class="composer">
         <div class="compose-row">
-          <div class="compose-field"><textarea id="ta" rows="1" placeholder="问点什么…" enterkeyhint="enter"></textarea></div>
+          <div class="compose-field"><textarea id="ta" rows="1" placeholder="想找什么书？或问点剧情…" enterkeyhint="enter"></textarea></div>
           <button class="round-btn mic" id="mic" aria-label="语音输入"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg></button>
           <button class="round-btn send" id="send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button>
         </div>
@@ -120,7 +132,7 @@
   </div>
   <div class="sheet-body">
     <div class="group">
-      <label class="field"><span>名称</span><input id="fName" placeholder="站点名称" autocomplete="off"></label>
+      <label class="field"><span>名称</span><input id="fName" placeholder="网站名称" autocomplete="off"></label>
       <label class="field"><span>网址</span><input id="fUrl" type="url" placeholder="https://…" autocapitalize="off" autocorrect="off" autocomplete="off"></label>
       <label class="field"><span>类型</span><input id="fType" placeholder="原创 / 转载 / 聚合 / 付费"></label>
       <label class="field"><span>标签</span><input id="fTags" placeholder="用逗号分隔，如 全本, 手机友好"></label>
@@ -145,17 +157,17 @@
   <div class="grabber"></div>
   <div class="sheet-head"><button class="nav-btn" id="aiClose">关闭</button><strong>问 AI 助手</strong><span style="width:44px"></span></div>
   <div class="ai-msgs" id="aiMsgs"></div>
-  <div class="ai-composer"><textarea id="aiTa" rows="1" placeholder="问这本书、这一章…"></textarea><button id="aiSend" class="round-btn send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button></div>
+  <div class="ai-composer"><textarea id="aiTa" rows="1" placeholder="问这一章：剧情、人物、原文意思…"></textarea><button id="aiSend" class="round-btn send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button></div>
 </div>
-<!-- 听书设置（选音色 / 选章节 / 预生成） -->
+<!-- 听书设置（选音色 / 选章节 / 提前生成） -->
 <div class="backdrop" id="listenBackdrop"></div>
 <div class="sheet" id="listenSheet" role="dialog" aria-label="听书">
   <div class="grabber"></div>
   <div class="sheet-head"><button class="nav-btn" id="listenClose">关闭</button><strong>听书</strong><span style="width:44px"></span></div>
   <div class="sheet-body" id="listenBody">
-    <div class="section-head" style="padding-top:0"><span>音色（单音色朗读用）</span></div>
+    <div class="section-head" style="padding-top:0"><span>朗读音色</span></div>
     <div class="voice-chips" id="voiceChips"></div>
-    <div class="section-head"><span>章节</span><span class="hint">点章节直接播放；点「预生成」提前生成音频</span></div>
+    <div class="section-head"><span>章节</span><span class="hint">点章节直接播放；点「提前生成」可先把音频备好</span></div>
     <div id="listenChapters" style="padding:0 16px 18px"></div>
   </div>
 </div>

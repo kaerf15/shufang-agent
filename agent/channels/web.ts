@@ -8,7 +8,7 @@ import { addSite, removeSite, searchSites, updateSite } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
 import { applyShelfMeta, getShelfMeta, updateShelfMeta } from "../lib/shelfmeta";
-import { editBook, listOff, shelfOff, shelfOn } from "../lib/manage";
+import { editBook, isSafeSlug, listOff, shelfOff, shelfOn } from "../lib/manage";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 
 
@@ -97,11 +97,12 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219t";
+  const v = process.env.APP_VERSION || "20261219u";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
     js: APP_JS,
+    v,
   };
 }
 
@@ -109,12 +110,21 @@ async function readJson<T>(request: Request): Promise<T> {
   return (await request.json()) as T;
 }
 
+/** 严格解析非负整数（拒绝 "1abc" / "1.5" / "0x1" / "+1" 等 parseInt 会宽容接受的值）。 */
+function parseStrictIndex(raw: string | null): number {
+  if (raw === null || !/^\d+$/.test(raw)) return NaN;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : NaN;
+}
+
+const VOICE_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
 export default defineChannel({
   routes: [
     // ---------- 页面与静态资源 ----------
     GET("/eve/v1/web/app", async () => new Response(versioned().html, { headers: HTML_HEADERS })),
-    GET("/eve/v1/web/app.css", async () => new Response(versioned().css, { headers: { "content-type": "text/css; charset=utf-8", ...TEXT_HEADERS } })),
-    GET("/eve/v1/web/app.js", async () => new Response(versioned().js, { headers: { "content-type": "text/javascript; charset=utf-8", ...TEXT_HEADERS } })),
+    GET("/eve/v1/web/app.css", async (request) => { const ver = versioned(); const imm = !!request && typeof request.url === "string" && request.url.indexOf("v=" + ver.v) >= 0; return new Response(ver.css, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": imm ? "public, max-age=31536000, immutable" : "no-cache" } }); }),
+    GET("/eve/v1/web/app.js", async (request) => { const ver = versioned(); const imm = !!request && typeof request.url === "string" && request.url.indexOf("v=" + ver.v) >= 0; return new Response(ver.js, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": imm ? "public, max-age=31536000, immutable" : "no-cache" } }); }),
     GET("/eve/v1/web/health", async () => Response.json({ ok: true, app: "shufang-agent-web", ui: "ios-spa" })),
     GET("/eve/v1/web/manifest.webmanifest", async () => new Response(JSON.stringify(MANIFEST), { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store" } })),
     GET("/eve/v1/web/sw.js", async () => new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "service-worker-allowed": "/books/agent/" } })),
@@ -151,7 +161,7 @@ export default defineChannel({
     GET("/eve/v1/web/chapter", async (request) => {
       const u = new URL(request.url);
       const slug = u.searchParams.get("slug") || "";
-      const i = parseInt(u.searchParams.get("i") || "-1", 10);
+      const i = parseStrictIndex(u.searchParams.get("i"));
       const b = getBooks().find((x) => x.slug === slug);
       if (!b) return Response.json({ error: "book not found" }, { status: 404 });
       if (!Number.isInteger(i) || i < 0 || i >= b.chapters.length) return Response.json({ error: "chapter out of range" }, { status: 404 });
@@ -186,6 +196,7 @@ export default defineChannel({
         const form = await request.formData();
         const slug = String(form.get("slug") || ""), kind = String(form.get("kind") || "cover"), file = form.get("file");
         const idxRaw = String(form.get("index") ?? "");
+        if (!isSafeSlug(slug)) return Response.json({ error: "无效的书名标识" }, { status: 400 });
         const book = getBooks().find((b) => b.slug === slug);
         if (!book) return Response.json({ error: "没有找到这本书" }, { status: 404 });
         if (!file || typeof file === "string") return Response.json({ error: "没有选到图片" }, { status: 400 });
@@ -204,10 +215,11 @@ export default defineChannel({
           return Response.json({ ok: res.ok, cover: url, rebuilt: (res as { rebuilt?: boolean }).rebuilt });
         }
         if (kind === "illustration") {
-          const index = parseInt(idxRaw, 10);
+          const index = parseStrictIndex(idxRaw);
           if (!Number.isInteger(index) || index < 0 || index >= book.chapters.length) return Response.json({ error: "章节不存在" }, { status: 400 });
           const dir = join(assets, slug); mkdirSync(dir, { recursive: true });
-          const stem = String(book.chapters[index].f || "").replace(/\.html?$/i, "") || String(index).padStart(4, "0");
+          const rawStem = String(book.chapters[index].f || "").replace(/\.html?$/i, "");
+          const stem = rawStem.replace(/[^A-Za-z0-9_-]/g, "_") || String(index).padStart(4, "0");
           const filename = stem + "-img-" + Date.now().toString(36) + "." + ext;
           await writeFile(join(dir, filename), buf);
           const res = editBook(slug, { chapter: { index, img: filename } });
@@ -224,7 +236,10 @@ export default defineChannel({
     POST("/eve/v1/web/shelf-meta", async (request) => {
       try {
         const b = await readJson<{ action?: string; slug?: string; group?: string }>(request);
-        if (!b.action || !["pin", "unpin", "group", "ungroup", "move_top", "move_bottom"].includes(b.action) || !b.slug) return Response.json({ error: "参数不对" }, { status: 400 });
+        if (!b || typeof b !== "object" || Array.isArray(b)) return Response.json({ error: "参数不对" }, { status: 400 });
+        if (!b.action || !["pin", "unpin", "group", "ungroup", "move_top", "move_bottom"].includes(b.action) || !isSafeSlug(b.slug) || (b.group !== undefined && typeof b.group !== "string")) {
+          return Response.json({ error: "参数不对" }, { status: 400 });
+        }
         return Response.json({ ok: true, meta: updateShelfMeta({ action: b.action as "pin", slug: b.slug, group: b.group }) });
       } catch (e) { return Response.json({ error: "保存没成功" }, { status: 400 }); }
     }),
@@ -232,16 +247,24 @@ export default defineChannel({
     // ---------- 书架上下架（用户在 App 里直接操作；权限在服务端 root 进程内） ----------
     GET("/eve/v1/web/books/off", async () => Response.json({ books: listOff() })),
     POST("/eve/v1/web/books/off", async (request) => {
-      const b = await readJson<{ slug?: string }>(request);
-      if (!b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
-      const res = shelfOff(b.slug);
-      return Response.json(res, { status: res.ok ? 200 : 404 });
+      try {
+        const b = await readJson<{ slug?: string }>(request);
+        if (!b || typeof b !== "object" || typeof b.slug !== "string" || !b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
+        const res = shelfOff(b.slug);
+        return Response.json(res, { status: res.ok ? 200 : 404 });
+      } catch (e) {
+        return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });
+      }
     }),
     POST("/eve/v1/web/books/on", async (request) => {
-      const b = await readJson<{ slug?: string }>(request);
-      if (!b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
-      const res = shelfOn(b.slug);
-      return Response.json(res, { status: res.ok ? 200 : 404 });
+      try {
+        const b = await readJson<{ slug?: string }>(request);
+        if (!b || typeof b !== "object" || typeof b.slug !== "string" || !b.slug) return Response.json({ error: "缺少书名标识" }, { status: 400 });
+        const res = shelfOn(b.slug);
+        return Response.json(res, { status: res.ok ? 200 : 404 });
+      } catch (e) {
+        return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });
+      }
     }),
 
     // ---------- 书源库（知识库） ----------
@@ -274,6 +297,7 @@ export default defineChannel({
       const u = new URL(request.url);
       const slug = u.searchParams.get("slug") || "";
       const voice = u.searchParams.get("voice") || "";
+      if (!isSafeSlug(slug) || !VOICE_RE.test(voice)) return Response.json({ error: "参数不对" }, { status: 400 });
       const book = getBooks().find((b) => b.slug === slug);
       if (!book) return Response.json({ error: "book not found" }, { status: 404 });
       const chapters = book.chapters.map((c, i) => ({ i, ch: (c.f || "").replace(/\.html?$/i, "") || String(i).padStart(4, "0") }));
@@ -282,7 +306,9 @@ export default defineChannel({
     POST("/eve/v1/web/tts/prefetch", async (request) => {
       try {
         const body = (await readJson<{ slug?: string; chapters?: number[]; voice?: string }>(request));
-        if (!body.slug || !Array.isArray(body.chapters) || !body.voice) return Response.json({ error: "slug, chapters[], voice are required" }, { status: 400 });
+        if (!body || typeof body.slug !== "string" || !isSafeSlug(body.slug) || !Array.isArray(body.chapters) || typeof body.voice !== "string" || !VOICE_RE.test(body.voice)) {
+          return Response.json({ error: "slug, chapters[], voice are required" }, { status: 400 });
+        }
         const res = await startPrefetch(body.slug, body.chapters, body.voice);
         return Response.json(res, { status: res.ok ? 200 : 400 });
       } catch (e) {
