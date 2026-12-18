@@ -264,3 +264,22 @@ test("library: 非法 limit 不应反向切片返回结果；catalog 非数组�
   const c = library.searchCatalog("x");
   assert.equal(c.totalCatalogEntries, 0);
 });
+
+test("editBook addChapter / addChapters 拒绝重复章节（同标题或同首段），批量只加进不重复的", () => {
+  put(booksDir, "dup.json", book("dup", "防重书", [{ f: "0000.html", t: "第一章", p: ["第一段正文"] }]));
+  library.resetLibraryCache();
+  const r1 = manage.editBook("dup", { addChapter: { title: "第一章", paragraphs: ["完全不同的正文"] } });
+  assert.equal(r1.ok, false);
+  const r2 = manage.editBook("dup", { addChapter: { title: "新标题", paragraphs: ["第一段正文", "后续"] } });
+  assert.equal(r2.ok, false);
+  const r3 = manage.editBook("dup", { addChapters: [
+    { title: "第一章", text: "重复标题" },
+    { title: "第二章", text: "新正文" },
+    { title: "第二章", text: "新正文" },
+  ] });
+  assert.equal(r3.ok, true);
+  const chs = readJson(join(booksDir, "dup.json")).chapters;
+  assert.equal(chs.length, 2);
+  assert.equal(chs[1].t, "第二章");
+  assert.match(String(r3.changed.join(",")), /addMany\(1, skipped 2\)/);
+});

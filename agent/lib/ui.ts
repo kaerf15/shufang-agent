@@ -632,6 +632,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .drag-hint.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-color-scheme:light){ .drag-hint{background:rgba(28,28,30,.9)} }
+
+/* ===== 断线重试按钮 ===== */
+.retry-btn{display:inline-flex;align-items:center;gap:4px;margin-top:7px;padding:5px 12px;border-radius:999px;border:none;background:var(--blue);color:#fff;font-size:13px;font-weight:600;line-height:1.4}
+.retry-btn:active{opacity:.85}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -1621,7 +1625,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
       return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
     }
-    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">这次没有返回内容，可以再问一次</span>') + '</div></div>';
+    var retryBtn = m.failed ? '<button class="retry-btn" data-retry="1">重试这条</button>' : '';
+    return '<div class="msg in">' + th + '<div class="bubble">' + (m.content ? linkifyBooks(md(m.content)) : '<span style="color:var(--label2)">这次没有返回内容，可以再问一次</span>') + retryBtn + '</div></div>';
   }
   function renderChat() {
     var empty = chat.msgs.length === 0;
@@ -1630,7 +1635,25 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var h = '';
     for (var i = 0; i < chat.msgs.length; i++) h += msgHtml(chat.msgs[i]);
     $('#msgs').innerHTML = h;
+    $$('#msgs [data-retry]').forEach(function (btn) {
+      btn.onclick = function () {
+        var node = btn.closest('.msg'); if (!node) return;
+        var idx = Array.prototype.indexOf.call($('#msgs').children, node);
+        retryFailed(idx);
+      };
+    });
     if (typeof renderAi === 'function') renderAi();
+  }
+  function retryFailed(aiIdx) {
+    if (chat.busy) { toast('等这条回答完再重试'); return; }
+    var m = chat.msgs[aiIdx]; if (!m || m.role !== 'assistant' || !m.failed) return;
+    var ui = -1;
+    for (var j = aiIdx - 1; j >= 0; j--) { if (chat.msgs[j].role === 'user') { ui = j; break; } }
+    if (ui < 0) return;
+    var text = chat.msgs[ui].content || '';
+    chat.msgs.splice(aiIdx, 1); chat.msgs.splice(ui, 1);
+    persistChat(); renderChat();
+    sendMessage(text);
   }
   function scrollChatBottom() { var sc = $('#chatScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
   function setBusy(b) { chat.busy = b; updateSendBtn(); if (typeof updateAiPill === 'function') updateAiPill(); }
@@ -1664,7 +1687,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (streamCtl) { streamCtl.closed = true; try { streamCtl.abort.abort(); } catch (e) { } streamCtl = null; }
   }
   function failAllPending(msg) {
-    chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.content = '⚠ ' + msg; delete m.liveText; } });
+    chat.msgs.forEach(function (m) { if (m.role === 'assistant' && m.pending) { m.pending = false; m.failed = msg || true; m.content = '⚠ ' + msg; delete m.liveText; } });
     chat.pendingStatus = ''; if (state.tab !== 'assistant') chat.unseen = true;
     persistChat(); renderChat(); stopStream(); setBusy(false);
   }
@@ -1774,7 +1797,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function scheduleReconnect(ctrl) {
     if (ctrl.closed || streamCtl !== ctrl) return;
-    if (ctrl.retries >= 30) { failAllPending('连接中断了，请再发一次'); return; }
+    if (ctrl.retries >= 30) { failAllPending('连接中断了，可以点下面按钮重试'); return; }
     ctrl.retries++;
     ctrl.turnsStarted = 0; ctrl.seenSettled = 0; ctrl.settledSkipped = chat.base;
     setTimeout(function () { if (ctrl.closed || streamCtl !== ctrl || !firstPending()) return; openStream(ctrl); }, Math.min(4000, 600 * ctrl.retries));
@@ -1783,7 +1806,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     resetLive(ctrl); renderChat(); scrollChatBottom();
     try {
       var r = await fetch('eve/v1/session/' + encodeURIComponent(ctrl.sid) + '/stream?follow=true', { headers: { 'Accept': 'application/x-ndjson' }, signal: ctrl.abort.signal });
-      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) failAllPending('连接已过期，请再发一次'); return; }
+      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) { chat.sid = null; chat.base = 0; failAllPending('连接被服务重启打断了'); } return; }
       if (!r.ok || !r.body) throw new Error('stream HTTP ' + r.status);
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
       while (true) {

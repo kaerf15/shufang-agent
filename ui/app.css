@@ -421,3 +421,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .drag-hint.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-color-scheme:light){ .drag-hint{background:rgba(28,28,30,.9)} }
+
+/* ===== 断线重试按钮 ===== */
+.retry-btn{display:inline-flex;align-items:center;gap:4px;margin-top:7px;padding:5px 12px;border-radius:999px;border:none;background:var(--blue);color:#fff;font-size:13px;font-weight:600;line-height:1.4}
+.retry-btn:active{opacity:.85}

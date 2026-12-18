@@ -210,25 +210,38 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
       changed.push(`chapters.move(${mv.from}->${mv.to})`);
     }
   }
+  const findDupChapter = (title: string, paras: unknown[]): number => {
+    const t = String(title || "").trim();
+    const first = String((paras && paras[0]) || "").trim();
+    return b.chapters.findIndex((c) => {
+      const ct = String(c.t || "").trim();
+      const cf = String(((c.p || [])[0]) || "").trim();
+      return (!!t && ct === t) || (!!first && cf === first);
+    });
+  };
   if (Array.isArray(patch.addChapters) && patch.addChapters.length) {
-    let added = 0;
+    let added = 0, skipped = 0;
     for (const item of patch.addChapters) {
       const ip = item && item.paragraphs;
       const paras = Array.isArray(ip) && ip.length ? ip.map((x) => String(x).trim()).filter((x) => x.length > 0) : splitParagraphs(String((item && item.text) || ""));
       if (!paras.length) continue;
+      const t = String((item && item.title) || "第 " + (b.chapters.length + 1) + " 章").trim();
+      if (findDupChapter(t, paras) >= 0) { skipped++; continue; } // 已存在同标题或同首段的章节：跳过，防止重复上架
       let f = String(b.chapters.length).padStart(4, "0") + ".html";
       const used = new Set(b.chapters.map((c) => c.f));
       while (used.has(f)) f = "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + f;
-      const t = String((item && item.title) || "第 " + (b.chapters.length + 1) + " 章").trim();
       b.chapters.push({ f, t, p: paras });
       added++;
     }
-    if (added) changed.push(`chapters.addMany(${added})`);
+    if (added || skipped) changed.push(`chapters.addMany(${added}${skipped ? `, skipped ${skipped}` : ""})`);
   }
   if (patch.addChapter) {
     const a = patch.addChapter;
     const paras = Array.isArray(a.paragraphs) && a.paragraphs.length ? a.paragraphs : splitParagraphs(String(a.text || ""));
     if (!paras.length) return { ok: false, error: "addChapter needs paragraphs/text (新增章节必须有正文)" };
+    const title = String(a.title || "新增章节").trim() || "新增章节";
+    const dupAt = findDupChapter(title, paras);
+    if (dupAt >= 0) return { ok: false, error: `该章已存在（与第 ${dupAt + 1} 章「${b.chapters[dupAt].t}」标题或首段相同），未重复添加` };
     const n = b.chapters.length;
     // afterIndex 省略或 -1 = 追加到末尾；0..n-1 = 插到该章之后
     let at: number;
@@ -238,7 +251,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     } else at = a.afterIndex;
     const idx = at + 1;
     const f = uniqueChapterFile(b.chapters, String(idx).padStart(4, "0") + ".html");
-    b.chapters.splice(idx, 0, { f, t: String(a.title || "新增章节").trim() || "新增章节", p: paras });
+    b.chapters.splice(idx, 0, { f, t: title, p: paras });
     changed.push(`chapter.add(@${idx})`);
   }
   if (patch.deleteChapter !== undefined) {
