@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { isAllowedFetchUrl } from "../lib/urlsafe";
 
 function decodeEntities(s: string): string {
   return s
@@ -17,13 +18,24 @@ export default defineTool({
     maxChars: z.number().int().min(500).max(30000).optional().describe("Max characters to return (default 12000)"),
   }),
   async execute({ url, maxChars }) {
-    if (!/^https?:\/\//i.test(url)) return { error: "只支持 http(s) 网址" };
+    if (!isAllowedFetchUrl(url)) return { error: "只能抓取公开的 http(s) 网页（本机和内网地址不可访问）" };
     try {
-      const r = await fetch(url, {
-        headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9", Accept: "text/html,application/xhtml+xml,text/plain,*/*;q=0.5" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(25_000),
-      });
+      const headers = { "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9", Accept: "text/html,application/xhtml+xml,text/plain,*/*;q=0.5" };
+      let r: Response | null = null;
+      let current = url;
+      for (let hop = 0; hop < 4; hop++) {
+        r = await fetch(current, { headers, redirect: "manual", signal: AbortSignal.timeout(25_000) });
+        const loc = r.headers.get("location");
+        if (r.status >= 300 && r.status < 400 && loc) {
+          const next = new URL(loc, current).toString();
+          if (!isAllowedFetchUrl(next)) return { error: "网页重定向到了不允许访问的地址", url };
+          current = next;
+          continue;
+        }
+        break;
+      }
+      if (!r) return { error: "抓取失败：没有响应" };
+      if (r.status >= 300 && r.status < 400) return { error: "重定向次数过多", url };
       const ct = (r.headers.get("content-type") || "").toLowerCase();
       const raw = await r.text();
       if (!r.ok) return { error: `HTTP ${r.status}`, url };
