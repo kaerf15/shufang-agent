@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -174,7 +174,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     b.chapters.splice(i + 1, 1);
     changed.push(`chapter.merge(${i}+${i + 1})`);
   }
-  if (changed.length) publishSnapshot(slug, originalText);
+  if (changed.length) { publishSnapshot(slug, originalText); auditLog("edit_book", slug, changed.join(",")); }
   writeFileSync(file, JSON.stringify(b), "utf8");
   resetLibraryCache();
   const build = rebuildSite();
@@ -189,6 +189,15 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
   };
 }
 
+
+/** 写操作审计日志（JSONL，一行一条；文件 /opt/shufang-agent-data/audit.log 可用 EVE_AUDIT_LOG 覆盖） */
+function auditLog(action: string, slug: string, detail: string): void {
+  try {
+    const f = process.env.EVE_AUDIT_LOG || "/opt/shufang-agent-data/audit.log";
+    mkdirSync(dirname(f), { recursive: true });
+    appendFileSync(f, JSON.stringify({ at: new Date().toISOString(), action, slug, detail: detail.slice(0, 300) }) + "\n", "utf8");
+  } catch { /* 审计失败不阻塞主操作 */ }
+}
 
 /* ================= 上架新书：创建全新书籍 JSON（AI / 用户） ================= */
 
@@ -249,6 +258,7 @@ export function createBook(input: NewBookInput) {
   if (input.cover) (book as { cover?: string }).cover = input.cover;
   if (input.source) book.source = input.source;
   writeFileSync(join(BOOKS_DIR, `${slug}.json`), JSON.stringify(book), "utf8");
+  auditLog("create_book", slug, `title=${title}; chapters=${chapters.length}; chars=${chars}`);
   resetLibraryCache();
   const build = rebuildSite();
   return {
@@ -279,6 +289,7 @@ export function deleteBook(slug: string): { ok: boolean; message: string } {
       if (dir === BOOKS_DIR) { try { publishSnapshot(slug, readFileSync(file, "utf8")); } catch { /* ignore */ } }
       mkdirSync(BOOKS_TRASH_DIR, { recursive: true });
       renameSync(file, join(BOOKS_TRASH_DIR, `${slug}.json`));
+      auditLog("delete_book_to_trash", slug, dir === BOOKS_OFF_DIR ? "was_off_shelf" : "was_on_shelf");
       resetLibraryCache();
       const build = rebuildSite();
       return { ok: true, message: `已删除《${slug}》并移入回收站（可 restore_trash / restoreTrash 恢复）` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
@@ -294,8 +305,19 @@ export function purgeBook(slug: string): { ok: boolean; message: string } {
     if (file) { rmSync(file, { force: true }); removed = true; }
   }
   if (!removed) return { ok: false, message: `No book with slug "${slug}"` };
+  // 清理该书的资源与历史：封面、插图目录、历史快照（避免残留孤儿文件）
+  try {
+    const assets = process.env.SHUDAN_ASSETS_DIR || "/srv/shudan-assets";
+    const covers = join(assets, "covers");
+    if (existsSync(covers)) for (const f of readdirSync(covers)) if (f.startsWith(slug + ".")) rmSync(join(covers, f), { force: true });
+    const adir = join(assets, slug);
+    if (existsSync(adir)) rmSync(adir, { recursive: true, force: true });
+    const hdir = join(BOOKS_HIST_DIR, slug);
+    if (existsSync(hdir)) rmSync(hdir, { recursive: true, force: true });
+  } catch { /* 资源清理失败不阻塞 */ }
+  auditLog("purge_book", slug, "permanent");
   resetLibraryCache(); rebuildSite();
-  return { ok: true, message: `已从回收站彻底清除《${slug}》（不可恢复）` };
+  return { ok: true, message: `已从回收站彻底清除《${slug}》（不可恢复，封面/插图/历史快照已一并清理）` };
 }
 
 export function listTrash() {
@@ -337,6 +359,7 @@ export function rollbackBook(slug: string, snapshot?: string): { ok: boolean; me
   mkdirSync(BOOKS_DIR, { recursive: true });
   writeFileSync(join(BOOKS_DIR, `${slug}.json`), text, "utf8");
   for (const dir of [BOOKS_OFF_DIR, BOOKS_TRASH_DIR]) { const f = findBookFile(dir, slug); if (f) rmSync(f, { force: true }); }
+  auditLog("rollback_book", slug, `snapshot=${pick}`);
   resetLibraryCache(); const build = rebuildSite();
   return { ok: true, message: `已把《${slug}》回滚到快照 ${pick}` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
 }
@@ -354,7 +377,7 @@ export function replaceInBook(slug: string, find: string, replace: string, apply
     if (hit > 0) { chaptersHit.push(i); total += hit; }
   }
   if (!apply || total === 0) return { ok: true, slug, find, replace: apply ? replace : undefined, occurrences: total, chapters: chaptersHit, applied: false, preview: true };
-  publishSnapshot(slug, originalText);
+  publishSnapshot(slug, originalText); auditLog("replace_all", slug, `occurrences=${total}; find=${find.slice(0, 40)}`);
   writeFileSync(file, JSON.stringify(b), "utf8"); resetLibraryCache(); const build = rebuildSite();
   return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok };
 }
