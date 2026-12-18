@@ -7,6 +7,7 @@ import { bookStats, getBooks } from "../lib/library";
 import { addSite, removeSite, searchSites, updateSite } from "../lib/sites";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
+import { applyShelfMeta, getShelfMeta, updateShelfMeta } from "../lib/shelfmeta";
 import { editBook, listOff, shelfOff, shelfOn } from "../lib/manage";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 
@@ -32,11 +33,11 @@ const MANIFEST = {
 };
 
 const SW_JS = String.raw`/* 书架 App Service Worker：离线缓存外壳（界面/图标），API 始终走网络 */
-const CACHE = 'shudan-shell-v1-20261219n';
+const CACHE = 'shudan-shell-v1-20261219o';
 const SHELL = [
   '/books/agent/',
-  '/books/agent/eve/v1/web/app.css?v=20261219n',
-  '/books/agent/eve/v1/web/app.js?v=20261219n',
+  '/books/agent/eve/v1/web/app.css?v=20261219o',
+  '/books/agent/eve/v1/web/app.js?v=20261219o',
   '/books/agent/eve/v1/web/manifest.webmanifest',
   '/books/assets/icons/icon-192.png',
   '/books/assets/icons/icon-512.png',
@@ -96,7 +97,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261219n";
+  const v = process.env.APP_VERSION || "20261219o";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -124,11 +125,12 @@ export default defineChannel({
 
     // ---------- 书架 ----------
     GET("/eve/v1/web/books", async () => {
-      const books = getBooks().map((b) => ({
+      const base = getBooks().map((b) => ({
         ...bookStats(b),
         g1: (b as { g1?: string }).g1 || "#8e8e93",
         g2: (b as { g2?: string }).g2 || "#3a3a3c",
       }));
+      const books = applyShelfMeta(base);
       return Response.json({ count: books.length, books });
     }),
 
@@ -215,6 +217,16 @@ export default defineChannel({
       } catch (e) {
         return Response.json({ error: "图片保存失败，请再试一次" }, { status: 500 });
       }
+    }),
+
+    // ---------- 书架自定义布局：置顶 / 分组 ----------
+    GET("/eve/v1/web/shelf-meta", async () => Response.json(getShelfMeta())),
+    POST("/eve/v1/web/shelf-meta", async (request) => {
+      try {
+        const b = await readJson<{ action?: string; slug?: string; group?: string }>(request);
+        if (!b.action || !["pin", "unpin", "group", "ungroup", "move_top", "move_bottom"].includes(b.action) || !b.slug) return Response.json({ error: "参数不对" }, { status: 400 });
+        return Response.json({ ok: true, meta: updateShelfMeta({ action: b.action as "pin", slug: b.slug, group: b.group }) });
+      } catch (e) { return Response.json({ error: "保存没成功" }, { status: 400 }); }
     }),
 
     // ---------- 书架上下架（用户在 App 里直接操作；权限在服务端 root 进程内） ----------

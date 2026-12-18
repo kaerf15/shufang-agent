@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -6,6 +6,8 @@ import { getBooks, resetLibraryCache, type Book } from "./library";
 
 const BOOKS_DIR = process.env.BOOKS_DIR || "/srv/books-src/data/books";
 const BOOKS_OFF_DIR = process.env.BOOKS_OFF_DIR || join(dirname(BOOKS_DIR), "books_off");
+const BOOKS_TRASH_DIR = process.env.BOOKS_TRASH_DIR || join(dirname(BOOKS_DIR), "books_trash");
+const BOOKS_HIST_DIR = process.env.BOOKS_HIST_DIR || join(dirname(BOOKS_DIR), "books_history");
 const BOOKS_SRC = process.env.BOOKS_SRC || "/srv/books-src";
 const BUILD_SCRIPT = join(BOOKS_SRC, "build.py");
 
@@ -82,7 +84,12 @@ export function listOff() {
 }
 
 export type ChapterPatch = { index?: number; f?: string; title?: string; replaceText?: string; appendText?: string; img?: string };
-export type BookPatch = { title?: string; author?: string; desc?: string; chips?: string[]; g1?: string; g2?: string; cover?: string; chapter?: ChapterPatch; moveChapter?: { from: number; to: number } };
+export type BookPatch = { title?: string; author?: string; desc?: string; chips?: string[]; g1?: string; g2?: string; cover?: string; chapter?: ChapterPatch; moveChapter?: { from: number; to: number };
+  addChapter?: { afterIndex?: number; title?: string; paragraphs?: string[]; text?: string };
+  deleteChapter?: number;
+  splitChapter?: { index: number; atParagraph: number };
+  mergeChapters?: { index: number };
+};
 
 function splitParagraphs(text: string): string[] {
   return text
@@ -97,6 +104,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
   const file = findBookFile(dir, slug);
   if (!file) return { ok: false, error: `No book with slug "${slug}"` };
   const b = readBookFile(file);
+  const originalText = JSON.stringify(b);
   const changed: string[] = [];
   if (patch.title !== undefined && patch.title.trim()) { b.title = patch.title.trim(); changed.push("title"); }
   if (patch.author !== undefined && patch.author.trim()) { b.author = patch.author.trim(); changed.push("author"); }
@@ -126,6 +134,46 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
       changed.push(`chapters.move(${mv.from}->${mv.to})`);
     }
   }
+  if (patch.addChapter) {
+    const a = patch.addChapter;
+    const paras = Array.isArray(a.paragraphs) && a.paragraphs.length ? a.paragraphs : splitParagraphs(String(a.text || ""));
+    if (!paras.length) return { ok: false, error: "addChapter needs paragraphs/text (新增章节必须有正文)" };
+    const n = b.chapters.length;
+    const at = typeof a.afterIndex === "number" ? Math.max(-1, Math.min(n - 1, a.afterIndex)) : n - 1;
+    const idx = at + 1;
+    // 新章节用当前时间戳生成不冲突的文件名
+    let f = String(idx).padStart(4, "0") + ".html";
+    const used = new Set(b.chapters.map((c) => c.f));
+    while (used.has(f)) f = "n" + Date.now().toString(36) + f;
+    b.chapters.splice(idx, 0, { f, t: String(a.title || "新增章节").trim() || "新增章节", p: paras });
+    changed.push(`chapter.add(@${idx})`);
+  }
+  if (patch.deleteChapter !== undefined) {
+    const di = patch.deleteChapter;
+    if (!Number.isInteger(di) || di < 0 || di >= b.chapters.length) return { ok: false, error: "deleteChapter index out of range" };
+    if (b.chapters.length <= 1) return { ok: false, error: "不能删除最后一章（至少保留一章）" };
+    b.chapters.splice(di, 1);
+    changed.push(`chapter.delete(${di})`);
+  }
+  if (patch.splitChapter) {
+    const sp = patch.splitChapter, i = sp.index;
+    if (!Number.isInteger(i) || i < 0 || i >= b.chapters.length) return { ok: false, error: "splitChapter index out of range" };
+    const ch = b.chapters[i], n = ch.p.length;
+    if (!Number.isInteger(sp.atParagraph) || sp.atParagraph <= 0 || sp.atParagraph >= n) return { ok: false, error: `atParagraph 需在 1 到 ${n - 1} 之间` };
+    const second = { f: "s" + Date.now().toString(36) + i + ".html", t: ch.t + "（续）", p: ch.p.slice(sp.atParagraph) };
+    ch.p = ch.p.slice(0, sp.atParagraph);
+    b.chapters.splice(i + 1, 0, second);
+    changed.push(`chapter.split(${i}@${sp.atParagraph})`);
+  }
+  if (patch.mergeChapters) {
+    const i = patch.mergeChapters.index;
+    if (!Number.isInteger(i) || i < 0 || i >= b.chapters.length - 1) return { ok: false, error: "mergeChapters index 需小于章节数-1（向后合并下一章）" };
+    const a = b.chapters[i], c = b.chapters[i + 1];
+    a.p = a.p.concat(c.p);
+    b.chapters.splice(i + 1, 1);
+    changed.push(`chapter.merge(${i}+${i + 1})`);
+  }
+  if (changed.length) publishSnapshot(slug, originalText);
   writeFileSync(file, JSON.stringify(b), "utf8");
   resetLibraryCache();
   const build = rebuildSite();
@@ -210,15 +258,102 @@ export function createBook(input: NewBookInput) {
 }
 
 /** 彻底删除一本书（只能删除 books 或 books_off 里的书，不可恢复） */
+/** 写一份历史快照（编辑/删除/下架前调用），保留最近 30 份 */
+function publishSnapshot(slug: string, text: string): void {
+  try {
+    const d = join(BOOKS_HIST_DIR, slug);
+    mkdirSync(d, { recursive: true });
+    const name = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomBytes(2).toString("hex") + ".json";
+    writeFileSync(join(d, name), text, "utf8");
+    const files = readdirSync(d).filter((x) => x.endsWith(".json")).sort();
+    while (files.length > 30) { const old = files.shift(); if (old) rmSync(join(d, old), { force: true }); }
+  } catch { /* 快照失败不阻塞主操作 */ }
+}
+
+/** 删除 = 移入回收站（可 restoreTrash 恢复）；彻底清除用 purgeBook */
 export function deleteBook(slug: string): { ok: boolean; message: string } {
   for (const dir of [BOOKS_DIR, BOOKS_OFF_DIR]) {
     const file = findBookFile(dir, slug);
     if (file) {
-      rmSync(file, { force: true });
+      if (dir === BOOKS_DIR) { try { publishSnapshot(slug, readFileSync(file, "utf8")); } catch { /* ignore */ } }
+      mkdirSync(BOOKS_TRASH_DIR, { recursive: true });
+      renameSync(file, join(BOOKS_TRASH_DIR, `${slug}.json`));
       resetLibraryCache();
       const build = rebuildSite();
-      return { ok: true, message: `已彻底删除《${slug}》` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
+      return { ok: true, message: `已删除《${slug}》并移入回收站（可 restore_trash / restoreTrash 恢复）` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
     }
   }
   return { ok: false, message: `No book with slug "${slug}"` };
+}
+
+export function purgeBook(slug: string): { ok: boolean; message: string } {
+  let removed = false;
+  for (const dir of [BOOKS_DIR, BOOKS_OFF_DIR, BOOKS_TRASH_DIR]) {
+    const file = findBookFile(dir, slug);
+    if (file) { rmSync(file, { force: true }); removed = true; }
+  }
+  if (!removed) return { ok: false, message: `No book with slug "${slug}"` };
+  resetLibraryCache(); rebuildSite();
+  return { ok: true, message: `已从回收站彻底清除《${slug}》（不可恢复）` };
+}
+
+export function listTrash() {
+  if (!existsSync(BOOKS_TRASH_DIR)) return [] as { slug: string; title: string; author: string; chapters: number }[];
+  const out: { slug: string; title: string; author: string; chapters: number }[] = [];
+  for (const f of readdirSync(BOOKS_TRASH_DIR)) {
+    if (!f.endsWith(".json")) continue;
+    try { const b = readBookFile(join(BOOKS_TRASH_DIR, f)); out.push({ slug: b.slug, title: b.title, author: b.author, chapters: b.chapters.length }); } catch { /* skip */ }
+  }
+  return out;
+}
+
+export function restoreTrash(slug: string): { ok: boolean; message: string } {
+  const file = findBookFile(BOOKS_TRASH_DIR, slug);
+  if (!file) return { ok: false, message: `回收站里没有 "${slug}"` };
+  if (findBookFile(BOOKS_DIR, slug)) return { ok: false, message: `书架上已有同 slug 的书：${slug}` };
+  mkdirSync(BOOKS_DIR, { recursive: true });
+  renameSync(file, join(BOOKS_DIR, `${slug}.json`));
+  resetLibraryCache(); const build = rebuildSite();
+  return { ok: true, message: `已从回收站恢复《${slug}》` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
+}
+
+export function listHistory(slug: string) {
+  const d = join(BOOKS_HIST_DIR, slug);
+  if (!existsSync(d)) return [] as { snapshot: string; bytes: number }[];
+  return readdirSync(d).filter((f) => f.endsWith(".json")).sort().reverse().map((f) => ({ snapshot: f, bytes: statSync(join(d, f)).size }));
+}
+
+/** 回滚到某个历史快照（默认最近一份）。会先把当前版本也存一份快照。 */
+export function rollbackBook(slug: string, snapshot?: string): { ok: boolean; message: string } {
+  const d = join(BOOKS_HIST_DIR, slug);
+  if (!existsSync(d)) return { ok: false, message: `没有《${slug}》的历史快照` };
+  const names = readdirSync(d).filter((x) => x.endsWith(".json"));
+  if (!names.length) return { ok: false, message: "没有历史快照" };
+  let pick = snapshot && names.includes(snapshot) ? snapshot : names.sort().slice(-1)[0];
+  const text = readFileSync(join(d, pick), "utf8");
+  const cur = findBookFile(BOOKS_DIR, slug) || findBookFile(BOOKS_OFF_DIR, slug);
+  if (cur) { try { publishSnapshot(slug, readFileSync(cur, "utf8")); } catch { /* ignore */ } }
+  mkdirSync(BOOKS_DIR, { recursive: true });
+  writeFileSync(join(BOOKS_DIR, `${slug}.json`), text, "utf8");
+  for (const dir of [BOOKS_OFF_DIR, BOOKS_TRASH_DIR]) { const f = findBookFile(dir, slug); if (f) rmSync(f, { force: true }); }
+  resetLibraryCache(); const build = rebuildSite();
+  return { ok: true, message: `已把《${slug}》回滚到快照 ${pick}` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
+}
+
+/** 全书查找/替换（preview=true 只统计不写入）。返回命中次数与涉及章节。 */
+export function replaceInBook(slug: string, find: string, replace: string, apply: boolean) {
+  if (!find) return { ok: false, error: "find 不能为空" };
+  const file = findBookFile(BOOKS_DIR, slug);
+  if (!file) return { ok: false, error: `No book with slug "${slug}" on the shelf` };
+  const b = readBookFile(file); const originalText = JSON.stringify(b);
+  let total = 0; const chaptersHit: number[] = [];
+  for (let i = 0; i < b.chapters.length; i++) {
+    const ch = b.chapters[i]; let hit = 0;
+    ch.p = ch.p.map((para) => { const c = para.split(find).length - 1; hit += c; return apply ? para.split(find).join(replace) : para; });
+    if (hit > 0) { chaptersHit.push(i); total += hit; }
+  }
+  if (!apply || total === 0) return { ok: true, slug, find, replace: apply ? replace : undefined, occurrences: total, chapters: chaptersHit, applied: false, preview: true };
+  publishSnapshot(slug, originalText);
+  writeFileSync(file, JSON.stringify(b), "utf8"); resetLibraryCache(); const build = rebuildSite();
+  return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok };
 }
