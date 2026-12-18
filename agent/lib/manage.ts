@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { getBooks, resetLibraryCache, type Book } from "./library";
 
@@ -139,3 +140,85 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
   };
 }
 
+
+/* ================= 上架新书：创建全新书籍 JSON（AI / 用户） ================= */
+
+export type NewBookChapter = { title: string; paragraphs: string[] };
+export type NewBookInput = {
+  title: string;
+  author?: string;
+  desc?: string;
+  chips?: string[];
+  status?: string;
+  g1?: string;
+  g2?: string;
+  cover?: string;
+  slug?: string;
+  source?: string;
+  chapters: NewBookChapter[];
+};
+
+function makeSlug(input: string, title: string): string {
+  let base = (input || "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const ascii = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+  if (!base) base = ascii || ("book-" + Date.now().toString(36) + "-" + randomBytes(2).toString("hex"));
+  const taken = (slug: string) => !!findBookFile(BOOKS_DIR, slug) || !!findBookFile(BOOKS_OFF_DIR, slug);
+  let s = base, n = 2;
+  while (taken(s)) { s = base + "-" + n; n++; }
+  return s;
+}
+
+const PALETTE: [string, string][] = [
+  ["#8d3b2c", "#c56a52"], ["#1f4e79", "#3f7fb5"], ["#3b5d3a", "#6d9b63"], ["#5b3a7a", "#8a5fb0"],
+  ["#7a4b1e", "#b9803a"], ["#2f4858", "#54788f"], ["#6b2d4f", "#a55a82"], ["#4a3b2a", "#8c7450"],
+];
+
+/** 上架一本新书：写 JSON → 同步听书数据 → 书架立即可见。 */
+export function createBook(input: NewBookInput) {
+  const title = String(input.title || "").trim();
+  if (!title) return { ok: false, error: "书名不能为空" };
+  const chapters = (Array.isArray(input.chapters) ? input.chapters : [])
+    .map((c) => ({ t: String((c && c.title) || "未命名章节").trim() || "未命名章节", p: (Array.isArray(c && c.paragraphs) ? c.paragraphs : []).map((x) => String(x).trim()).filter((x) => x.length > 0) }))
+    .filter((c) => c.p.length > 0);
+  if (!chapters.length) return { ok: false, error: "至少需要一章带正文的内容（chapters[].paragraphs 不能为空）。没有正文就不要上架。" };
+  mkdirSync(BOOKS_DIR, { recursive: true });
+  const slug = makeSlug(String(input.slug || ""), title);
+  const chars = chapters.reduce((n, c) => n + c.p.join("").length, 0);
+  const wan = Math.round(chars / 100) / 100;
+  const status = String(input.status || "连载中").trim() || "连载中";
+  const chips = input.chips && input.chips.length ? input.chips.map((x) => String(x)) : [`${chapters.length} 节`, `${wan} 万字`, status];
+  const hash = title.split("").reduce((n, ch) => (n * 31 + ch.codePointAt(0)!) >>> 0, 7);
+  const [dg1, dg2] = PALETTE[hash % PALETTE.length];
+  const book: Book & { source?: string } = {
+    slug, title,
+    author: String(input.author || "佚名").trim() || "佚名",
+    desc: String(input.desc || ""),
+    chips,
+    g1: input.g1 || dg1, g2: input.g2 || dg2,
+    chapters: chapters.map((c, i) => ({ f: String(i).padStart(4, "0") + ".html", t: c.t, p: c.p })),
+  } as Book & { source?: string };
+  if (input.cover) (book as { cover?: string }).cover = input.cover;
+  if (input.source) book.source = input.source;
+  writeFileSync(join(BOOKS_DIR, `${slug}.json`), JSON.stringify(book), "utf8");
+  resetLibraryCache();
+  const build = rebuildSite();
+  return {
+    ok: true, slug, title, author: book.author, chapters: chapters.length, wan,
+    message: `已上架新书《${title}》（${chapters.length} 节，${wan} 万字）` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`),
+    onShelfCount: getBooks().length,
+  };
+}
+
+/** 彻底删除一本书（只能删除 books 或 books_off 里的书，不可恢复） */
+export function deleteBook(slug: string): { ok: boolean; message: string } {
+  for (const dir of [BOOKS_DIR, BOOKS_OFF_DIR]) {
+    const file = findBookFile(dir, slug);
+    if (file) {
+      rmSync(file, { force: true });
+      resetLibraryCache();
+      const build = rebuildSite();
+      return { ok: true, message: `已彻底删除《${slug}》` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
+    }
+  }
+  return { ok: false, message: `No book with slug "${slug}"` };
+}
