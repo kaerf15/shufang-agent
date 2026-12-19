@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { generateWithDuomi } from "../lib/imagegen";
 import { rebuildSite } from "../lib/manage";
 import type { Book } from "../lib/library";
+import { writeFileAtomic, writeJsonAtomic } from "../lib/fsatomic";
 
 const BOOKS_DIR = process.env.BOOKS_DIR || "/srv/books-src/data/books";
 const ASSETS_DIR = process.env.ASSETS_DIR || "/srv/shudan-assets";
@@ -55,12 +56,12 @@ export default defineTool({
         const dir = join(ASSETS_DIR, "covers");
         mkdirSync(dir, { recursive: true });
         const filename = `${slug}.${gen.ext}`;
-        writeFileSync(join(dir, filename), gen.buffer);
+        writeFileAtomic(join(dir, filename), gen.buffer);
         // 删掉旧的同 slug 其它后缀封面，避免歧义
         for (const f of readdirSync(dir)) if (f.startsWith(slug + ".") && f !== filename) { try { rmSync(join(dir, f), { force: true }); } catch { /* ignore */ } }
         const publicUrl = `/books/assets/covers/${filename}`;
         (found.book as { cover?: string }).cover = publicUrl;
-        writeFileSync(found.file, JSON.stringify(found.book), "utf8");
+        writeJsonAtomic(found.file, found.book);
         const build = rebuildSite();
         return { ok: true, kind: "cover", image: publicUrl, slug, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: "封面已生成并设为该书封面" };
       }
@@ -71,9 +72,9 @@ export default defineTool({
       const dir = join(ASSETS_DIR, slug);
       mkdirSync(dir, { recursive: true });
       const filename = `ch${String(chapter).padStart(4, "0")}-${randomBytes(3).toString("hex")}.${gen.ext}`;
-      writeFileSync(join(dir, filename), gen.buffer);
+      writeFileAtomic(join(dir, filename), gen.buffer);
       found.book.chapters[chapter].img = filename;
-      writeFileSync(found.file, JSON.stringify(found.book), "utf8");
+      writeJsonAtomic(found.file, found.book);
       const build = rebuildSite();
       const publicUrl = `/books/assets/${slug}/${filename}`;
       return { ok: true, kind: "illustration", image: publicUrl, slug, chapter, chapterTitle: found.book.chapters[chapter].t, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok, note: "插图已生成并挂到该章" };
@@ -86,7 +87,7 @@ export default defineTool({
     mkdirSync(dir, { recursive: true });
     const safe = (name || "img").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "img";
     const filename = `${safe}-${Date.now().toString(36)}.${gen.ext}`;
-    writeFileSync(join(dir, filename), gen.buffer);
+    writeFileAtomic(join(dir, filename), gen.buffer);
     const build = rebuildSite();
     return { ok: true, kind: "custom", image: `/books/assets/generated/${filename}`, bytes: gen.buffer.length, taskId: gen.taskId, rebuilt: build.ok };
   },

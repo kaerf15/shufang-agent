@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { getBooks, resetLibraryCache, type Book } from "./library";
 import { analyzeBookIntegrity } from "./integrity";
+import { writeFileAtomic, writeJsonAtomic } from "./fsatomic";
 
 const BOOKS_DIR = process.env.BOOKS_DIR || "/srv/books-src/data/books";
 const BOOKS_OFF_DIR = process.env.BOOKS_OFF_DIR || join(dirname(BOOKS_DIR), "books_off");
@@ -322,7 +323,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     changed.push(`chapter.merge(${i}+${i + 1})`);
   }
   if (changed.length) { publishSnapshot(slug, originalText); auditLog("edit_book", slug, changed.join(",")); }
-  writeFileSync(file, JSON.stringify(b), "utf8");
+  writeJsonAtomic(file, b);
   invalidateBookFileCache();
   resetLibraryCache();
   const build = rebuildSite();
@@ -407,7 +408,7 @@ export function createBook(input: NewBookInput) {
   } as Book & { source?: string };
   if (input.cover) (book as { cover?: string }).cover = input.cover;
   if (input.source) book.source = input.source;
-  writeFileSync(join(BOOKS_DIR, `${slug}.json`), JSON.stringify(book), "utf8");
+  writeJsonAtomic(join(BOOKS_DIR, `${slug}.json`), book);
   invalidateBookFileCache();
   auditLog("create_book", slug, `title=${title}; chapters=${chapters.length}; chars=${chars}`);
   resetLibraryCache();
@@ -428,7 +429,7 @@ function publishSnapshot(slug: string, text: string): void {
     const d = join(BOOKS_HIST_DIR, slug);
     mkdirSync(d, { recursive: true });
     const name = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomBytes(2).toString("hex") + ".json";
-    writeFileSync(join(d, name), text, "utf8");
+    writeFileAtomic(join(d, name), text);
     const files = readdirSync(d).filter((x) => x.endsWith(".json")).sort();
     while (files.length > 30) { const old = files.shift(); if (old) rmSync(join(d, old), { force: true }); }
   } catch { /* 快照失败不阻塞主操作 */ }
@@ -533,7 +534,7 @@ export function rollbackBook(slug: string, snapshot?: string): { ok: boolean; me
   const cur = shelfFile || offFile;
   if (cur) { try { publishSnapshot(slug, readFileSync(cur, "utf8")); } catch { /* ignore */ } }
   const dest = shelfFile || freeDestPath(BOOKS_DIR, slug);
-  writeFileSync(dest, text, "utf8");
+  writeFileAtomic(dest, text);
   for (const dir of [BOOKS_OFF_DIR, BOOKS_TRASH_DIR]) { const f = findBookFile(dir, slug); if (f) rmSync(f, { force: true }); }
   invalidateBookFileCache();
   auditLog("rollback_book", slug, `snapshot=${pick}`);
@@ -557,6 +558,6 @@ export function replaceInBook(slug: string, find: string, replace: string, apply
   }
   if (!apply || total === 0) return { ok: true, slug, find, replace: apply ? replace : undefined, occurrences: total, chapters: chaptersHit, applied: false, preview: !apply };
   publishSnapshot(slug, originalText); auditLog("replace_all", slug, `occurrences=${total}; find=${find.slice(0, 40)}`);
-  writeFileSync(file, JSON.stringify(b), "utf8"); invalidateBookFileCache(); resetLibraryCache(); const build = rebuildSite();
+  writeJsonAtomic(file, b); invalidateBookFileCache(); resetLibraryCache(); const build = rebuildSite();
   return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok, integrity: integrityBrief(b) };
 }

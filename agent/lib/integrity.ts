@@ -95,7 +95,7 @@ export function analyzeBookIntegrity(book: AnyBook): IntegrityReport {
   }
 
   // 3) 章首/章末截断迹象 + 分页/加载占位文字
-  const PAGE_MARK = /(本章未完|点击下一页|下一页继续|精彩内容正在加载|正在加载中|加载中|请点击下一页|readmore|继续阅读下一页|loading)/i;
+  const PAGE_MARK = /(本章未完|点击下一页|下一页继续|精彩内容正在加载|正在加载中|加载中|请点击下一页|readmore|继续阅读下一页)/i;
   for (let i = 0; i < n; i++) {
     const t = texts[i];
     if (!t) continue;

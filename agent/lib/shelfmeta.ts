@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeJsonAtomic } from "./fsatomic";
 
 export type ShelfMeta = { pins: string[]; groups: Record<string, string> };
 const FILE = process.env.SHELF_META_FILE || "/opt/shufang-agent-data/shelf-meta.json";
@@ -23,7 +24,7 @@ export function getShelfMeta(): ShelfMeta {
   } catch { /* ignore */ }
   return { pins: [], groups: {} };
 }
-function save(m: ShelfMeta) { mkdirSync(dirname(FILE), { recursive: true }); writeFileSync(FILE, JSON.stringify(m, null, 1), "utf8"); }
+function save(m: ShelfMeta) { writeJsonAtomic(FILE, m, true); }
 
 export function updateShelfMeta(input: { action: "pin" | "unpin" | "group" | "move_top" | "move_bottom" | "ungroup"; slug: string; group?: string }): ShelfMeta {
   const m = getShelfMeta(); const { action, slug } = input;

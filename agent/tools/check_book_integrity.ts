@@ -1,6 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
-import { getBooks } from "../lib/library";
+import { getBookBySlug } from "../lib/library";
 import { analyzeBookIntegrity } from "../lib/integrity";
 
 export default defineTool({
@@ -11,7 +11,7 @@ export default defineTool({
     detail: z.boolean().optional().describe("true=返回全部 issues；默认只返回前 20 条"),
   }),
   execute({ slug, detail }) {
-    const b = getBooks().find((x) => x.slug === slug) as unknown as { title?: string; chapters?: { t?: string; p?: string[] }[] } | undefined;
+    const b = getBookBySlug(slug) as unknown as { title?: string; chapters?: { t?: string; p?: string[] }[] } | null;
     if (!b) return { ok: false, error: `找不到书：${slug}` };
     const rep = analyzeBookIntegrity(b);
     return { ...rep, issues: detail ? rep.issues : rep.issues.slice(0, 20) };

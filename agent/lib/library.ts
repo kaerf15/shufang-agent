@@ -55,6 +55,12 @@ export function getBooks(): Book[] {
   return books;
 }
 
+export function getBookBySlug(slug: string): Book | null {
+  const s = String(slug || "").trim();
+  if (!s) return null;
+  return getBooks().find((b) => b.slug === s) || null;
+}
+
 export function getCatalog(): CatalogEntry[] {
   if (catalogCache) return catalogCache;
   try {
