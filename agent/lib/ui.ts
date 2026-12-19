@@ -2267,8 +2267,9 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
     var th = thinkHtml(m, !!m.pending) + actHtml(m, !!m.pending);
     if (m.pending) {
-      if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + '</div></div></div>';
-      return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + '</span></div></div>';
+      var etxt = (m.t0 && chat.busy) ? ' · 已 ' + Math.floor((Date.now() - m.t0) / 1000) + 's' : '';
+      if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + etxt + '</div></div></div>';
+      return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + etxt + '</span></div></div>';
     }
     var mi = chat.msgs.indexOf(m);
     var retryBtn = m.failed ? '<button class="retry-btn" type="button" data-retry="1">重试这条</button>' : '';
@@ -2398,12 +2399,19 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.lastDataAt = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.lastDataAt = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
-    if (!ctrl || pr.type !== 'content.delta' || !pr.data) return;
+    if (!ctrl || !pr || !pr.data) return;
     if (ctrl.turnsStarted <= chat.base) return; // 重放已完成轮次的增量：忽略
     var p = firstPending(); if (!p) return;
+    // 工具调用参数增量（例如 batch_edit 正在写 2 万字章节）：eve 以 call.input / call.progress 发来，不是正文 content.delta
+    if (pr.type === 'call.input' || pr.type === 'call.progress') {
+      if (pr.type === 'call.input') { ctrl.inputChars = (ctrl.inputChars || 0) + ((pr.data.delta || '').length); chat.pendingStatus = '正在生成内容 · 已 ' + ctrl.inputChars + ' 字'; }
+      else { chat.pendingStatus = '正在处理…'; }
+      scheduleLiveRender(); return;
+    }
+    if (pr.type !== 'content.delta') return;
     var id = pr.data.partId || '_';
     // eve 的 content.delta 只有同一 partId 的第一个增量带 kind，后续增量不带 kind —— 必须按 partId 记住类型，否则 reasoning 会被当成正文显示
     if (ctrl.deltaKinds == null) ctrl.deltaKinds = {};
@@ -2431,7 +2439,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
         var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; p.thinkMs = null; p.durMs = null; p.timeline = []; }
-        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
@@ -2563,6 +2571,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       if (!firstPending()) return;
       if (!streamCtl || streamCtl.closed || Date.now() - (streamCtl.lastDataAt || 0) > 30000) forceReconnect();
     }, 5000);
+    setInterval(function () { if (firstPending() && typeof document !== 'undefined' && !document.hidden) scheduleLiveRender(); }, 1000);
   }
   async function postMsg(path, body) {
     var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2589,7 +2598,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '', raw: text });
-    chat.msgs.push({ role: 'assistant', content: '', pending: true, think: '' });
+    chat.msgs.push({ role: 'assistant', content: '', pending: true, think: '', t0: Date.now() });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
     try {
