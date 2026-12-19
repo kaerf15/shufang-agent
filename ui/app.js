@@ -1242,9 +1242,14 @@
     }
     return h + '</div>';
   }
+  var siteRoleFilter = 'all';
   function renderSites() {
     var kw = ($('#siteSearch').value || '').trim().toLowerCase();
     var arr = sites.list.filter(function (s) {
+      if (siteRoleFilter !== 'all' && (s.role || 'library') !== siteRoleFilter) return false;
+      return true;
+    });
+    arr = arr.filter(function (s) {
       return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.priorityNote || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
     });
     // 按优先级排序（priority 1 最高，未评估的排最后）
@@ -1257,7 +1262,15 @@
     $('#siteEmpty').hidden = arr.length > 0 || sites.list.length === 0;
     if (sites.list.length === 0) { $('#siteList').innerHTML = ''; return; }
     if (!arr.length) { $('#siteList').innerHTML = '<div class="empty"><div class="empty-title">没有找到匹配的书源</div><span class="empty-desc">换个关键词试试</span><div class="empty-actions"><button class="linkbtn pill" type="button" data-clear-sites="1">清空搜索</button></div></div>'; return; }
-    var h = '<div class="group">';
+    var roleDefs = [['all', '全部'], ['library', '藏书站'], ['discussion', '讨论社区'], ['hybrid', '综合论坛']];
+    var roleTabs = '<div class="site-roles">';
+    for (var ri = 0; ri < roleDefs.length; ri++) {
+      var rk = roleDefs[ri][0], rn = 0;
+      for (var q = 0; q < sites.list.length; q++) { if (rk === 'all' || (sites.list[q].role || 'library') === rk) rn++; }
+      roleTabs += '<button type="button" class="site-role-chip' + (siteRoleFilter === rk ? ' on' : '') + '" data-role="' + rk + '">' + roleDefs[ri][1] + ' ' + rn + '</button>';
+    }
+    roleTabs += '</div>';
+    var h = roleTabs + '<div class="group">';
     for (var i = 0; i < arr.length; i++) {
       var s = arr[i];
       var tags = (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
@@ -1265,7 +1278,9 @@
       var hasPr = typeof s.priority === 'number';
       var tier = hasPr ? (s.priority <= 3 ? '首选' : s.priority <= 5 ? '优先' : s.priority <= 9 ? '备用' : '少用') : '未评估';
       var pcls = hasPr ? (s.priority <= 3 ? 'p0' : s.priority <= 5 ? 'p1' : s.priority <= 9 ? 'p2' : 'p3') : 'p3';
-      var prioHtml = '<div class="site-prio"><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
+      var roleMap = { library: '藏书站', discussion: '讨论社区', hybrid: '综合论坛' };
+      var roleCls = roleMap[s.role] ? s.role : 'library';
+      var prioHtml = '<div class="site-prio"><span class="role-badge r-' + roleCls + '">' + roleMap[roleCls] + '</span><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
         (typeof s.contentScore === 'number' ? '<span class="prio-meta">内容 ' + esc(s.contentScore) + ' · 可抓 ' + esc(s.crawlEase) + '</span>' : '') + '</div>' +
         (s.priorityNote ? '<div class="site-prio-note">' + esc(s.priorityNote) + '</div>' : '');
       h += '<div class="site-row" data-id="' + esc(s.id) + '" data-url="' + esc(s.url) + '">' +
@@ -1296,6 +1311,8 @@
       fetch('eve/v1/web/sites/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () { loadSites(); toast('已删除'); });
       return;
     }
+    var rt = e.target.closest('[data-role]');
+    if (rt) { e.stopPropagation(); siteRoleFilter = rt.getAttribute('data-role'); renderSites(); return; }
     var tog = e.target.closest('.site-note-toggle');
     if (tog) { e.stopPropagation(); var rr = tog.closest('.site-row'); if (rr) { rr.classList.toggle('note-open'); tog.textContent = rr.classList.contains('note-open') ? '收起 ‹' : '展开全部 ›'; } return; }
     var row = e.target.closest('.site-row'); if (!row) return;

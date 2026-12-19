@@ -16,6 +16,7 @@ export type Site = {
   priority?: number;       // 综合排名，1 最高
   priorityNote?: string;   // 一句话理由
   priorityUpdatedAt?: string;
+  role?: "library" | "discussion" | "hybrid" | string; // library=藏书/阅读站，discussion=书评讨论社区，hybrid=兼有
 };
 
 const SITES_FILE = process.env.SITES_FILE || join(process.cwd(), "data", "sites.json");
@@ -234,10 +235,12 @@ export function removeSite(id: string): boolean {
   return true;
 }
 
-export function searchSites(query?: string): Site[] {
+export function searchSites(query?: string, role?: string): Site[] {
   const sites = loadSites();
   const q = (query || "").trim().toLowerCase();
-  const base = sortSitesByPriority(sites);
+  const r = (role || "").trim().toLowerCase();
+  let base = sortSitesByPriority(sites);
+  if (r && r !== "all") base = base.filter((s) => String(s.role || "library").toLowerCase() === r);
   if (!q) return base;
   const terms = q.split(/\s+/).filter(Boolean);
   return base.filter((s) => {

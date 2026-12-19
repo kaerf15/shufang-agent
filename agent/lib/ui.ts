@@ -805,6 +805,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media (prefers-color-scheme:dark){.prio-badge.p0{background:rgba(48,209,88,.18);color:#5ee07f}}
 .prio-meta{font-size:11px;color:var(--label2)}
 .site-prio-note{font-size:12.5px;color:var(--label2);margin:2px 0 4px;line-height:1.5}
+
+/* ===== 书源角色标签与筛选 ===== */
+.site-roles{display:flex;gap:6px;padding:2px 16px 8px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.site-role-chip{flex:none;border:none;border-radius:999px;padding:5px 11px;font-size:12.5px;background:var(--fill);color:var(--label2);font-weight:500}
+.site-role-chip.on{background:var(--blue);color:#fff;font-weight:600}
+.role-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;font-size:10.5px;font-weight:600;letter-spacing:.02em}
+.role-badge.r-library{background:rgba(0,122,255,.10);color:var(--blue)}
+.role-badge.r-discussion{background:rgba(255,149,0,.16);color:#b25000}
+.role-badge.r-hybrid{background:rgba(175,82,222,.14);color:#8e44ad}
+@media (prefers-color-scheme:dark){.role-badge.r-discussion{background:rgba(255,159,10,.18);color:#ffb340}.role-badge.r-hybrid{background:rgba(191,90,242,.18);color:#d49cf5}}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -2051,9 +2061,14 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     }
     return h + '</div>';
   }
+  var siteRoleFilter = 'all';
   function renderSites() {
     var kw = ($('#siteSearch').value || '').trim().toLowerCase();
     var arr = sites.list.filter(function (s) {
+      if (siteRoleFilter !== 'all' && (s.role || 'library') !== siteRoleFilter) return false;
+      return true;
+    });
+    arr = arr.filter(function (s) {
       return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.priorityNote || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
     });
     // 按优先级排序（priority 1 最高，未评估的排最后）
@@ -2066,7 +2081,15 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     $('#siteEmpty').hidden = arr.length > 0 || sites.list.length === 0;
     if (sites.list.length === 0) { $('#siteList').innerHTML = ''; return; }
     if (!arr.length) { $('#siteList').innerHTML = '<div class="empty"><div class="empty-title">没有找到匹配的书源</div><span class="empty-desc">换个关键词试试</span><div class="empty-actions"><button class="linkbtn pill" type="button" data-clear-sites="1">清空搜索</button></div></div>'; return; }
-    var h = '<div class="group">';
+    var roleDefs = [['all', '全部'], ['library', '藏书站'], ['discussion', '讨论社区'], ['hybrid', '综合论坛']];
+    var roleTabs = '<div class="site-roles">';
+    for (var ri = 0; ri < roleDefs.length; ri++) {
+      var rk = roleDefs[ri][0], rn = 0;
+      for (var q = 0; q < sites.list.length; q++) { if (rk === 'all' || (sites.list[q].role || 'library') === rk) rn++; }
+      roleTabs += '<button type="button" class="site-role-chip' + (siteRoleFilter === rk ? ' on' : '') + '" data-role="' + rk + '">' + roleDefs[ri][1] + ' ' + rn + '</button>';
+    }
+    roleTabs += '</div>';
+    var h = roleTabs + '<div class="group">';
     for (var i = 0; i < arr.length; i++) {
       var s = arr[i];
       var tags = (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
@@ -2074,7 +2097,9 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       var hasPr = typeof s.priority === 'number';
       var tier = hasPr ? (s.priority <= 3 ? '首选' : s.priority <= 5 ? '优先' : s.priority <= 9 ? '备用' : '少用') : '未评估';
       var pcls = hasPr ? (s.priority <= 3 ? 'p0' : s.priority <= 5 ? 'p1' : s.priority <= 9 ? 'p2' : 'p3') : 'p3';
-      var prioHtml = '<div class="site-prio"><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
+      var roleMap = { library: '藏书站', discussion: '讨论社区', hybrid: '综合论坛' };
+      var roleCls = roleMap[s.role] ? s.role : 'library';
+      var prioHtml = '<div class="site-prio"><span class="role-badge r-' + roleCls + '">' + roleMap[roleCls] + '</span><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
         (typeof s.contentScore === 'number' ? '<span class="prio-meta">内容 ' + esc(s.contentScore) + ' · 可抓 ' + esc(s.crawlEase) + '</span>' : '') + '</div>' +
         (s.priorityNote ? '<div class="site-prio-note">' + esc(s.priorityNote) + '</div>' : '');
       h += '<div class="site-row" data-id="' + esc(s.id) + '" data-url="' + esc(s.url) + '">' +
@@ -2105,6 +2130,8 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       fetch('eve/v1/web/sites/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () { loadSites(); toast('已删除'); });
       return;
     }
+    var rt = e.target.closest('[data-role]');
+    if (rt) { e.stopPropagation(); siteRoleFilter = rt.getAttribute('data-role'); renderSites(); return; }
     var tog = e.target.closest('.site-note-toggle');
     if (tog) { e.stopPropagation(); var rr = tog.closest('.site-row'); if (rr) { rr.classList.toggle('note-open'); tog.textContent = rr.classList.contains('note-open') ? '收起 ‹' : '展开全部 ›'; } return; }
     var row = e.target.closest('.site-row'); if (!row) return;

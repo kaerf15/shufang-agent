@@ -17,7 +17,7 @@ export default defineTool({
         if (!r || !r.ok) r = await fetch(s.url, { method: "GET", redirect: "follow", signal: c.signal, headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36", Range: "bytes=0-2048" } }).catch((e) => { err = String(e?.message || e); return null; });
         clearTimeout(tm); if (r) { status = r.status; ok = r.status < 400; }
       } catch (e) { err = String((e as Error)?.message || e); }
-      results.push({ priority: s.priority, name: s.name, url: s.url, ok, status, ms: Date.now() - t0, ...(err ? { error: err.slice(0, 80) } : {}) });
+      results.push({ priority: s.priority, role: s.role || "library", name: s.name, url: s.url, ok, status, ms: Date.now() - t0, ...(err ? { error: err.slice(0, 80) } : {}) });
     }));
     return { checked: results.length, reachable: (results as { ok: boolean }[]).filter((r) => r.ok).length, results };
   },

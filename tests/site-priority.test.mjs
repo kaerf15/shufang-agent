@@ -47,3 +47,13 @@ test("rateSite 未知书源返回 null；按名称/URL 也能命中", () => {
   const r = sites.rateSite("https://b.example.com/", { contentScore: 4, crawlEase: 5 });
   assert.ok(r); assert.equal(r.priorityScore, 85);
 });
+
+test("searchSites 支持 role 过滤：library / discussion / hybrid", () => {
+  const all = sites.searchSites();
+  const lib = sites.searchSites(undefined, "library");
+  const disc = sites.searchSites(undefined, "discussion");
+  assert.ok(all.length >= lib.length);
+  assert.ok(lib.every((s) => (s.role || "library") === "library"));
+  assert.ok(disc.every((s) => s.role === "discussion"));
+  assert.equal(sites.searchSites(undefined, "all").length, all.length);
+});
