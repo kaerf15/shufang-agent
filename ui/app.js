@@ -410,8 +410,14 @@
     host.scrollTop = host.scrollHeight;
   }
   function aiAutosize() { var t = $('#aiTa'); t.style.height = 'auto'; t.style.height = Math.min(100, t.scrollHeight) + 'px'; }
+  var aiLastBook = null;
   function aiSend() {
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
+    if (!chat.busy && !firstPending()) {
+      // 换了一本书提问：开新会话，别把上一本书的上下文拖进来
+      if (aiLastBook && aiLastBook !== reader.book.slug && chat.sid) { stopStream(); chat.sid = null; chat.base = 0; }
+      aiLastBook = reader.book.slug;
+    }
     ta.value = ''; aiAutosize();
     var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
     sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
@@ -1276,6 +1282,11 @@
   async function sendMessage(text, displayText, ctxLabel) {
     text = (text || '').trim(); if (!text) return;
     if (chat.busy || firstPending()) { toast('上一条还在回答，等它答完再问'); return; }
+    try {
+      var lastAsk = +(localStorage.getItem('shudan.lastAskAt') || 0);
+      // 超过 1 小时没聊过：自动开新会话（旧会话上下文太长会越来越慢），界面历史保留
+      if (!chat.busy && !firstPending() && chat.sid && lastAsk && Date.now() - lastAsk > 3600000) { stopStream(); chat.sid = null; chat.base = 0; }
+    } catch (e) { }
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
     chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
@@ -1298,7 +1309,9 @@
         if (res.__error || res.__expired) throw new Error(errText(res.__error, '消息没发出去，请再试一次'));
         if (res.sessionId) chat.sid = res.sessionId;
       }
-      persistChat(); ensureStream();
+      persistChat();
+      try { localStorage.setItem('shudan.lastAskAt', String(Date.now())); } catch (e) { }
+      ensureStream();
     } catch (e) { failAllPending(errText(e && e.message, '消息没发出去，请检查网络后再试')); }
   }
 
