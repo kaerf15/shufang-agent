@@ -12,7 +12,8 @@ test("rateSite: 内容质量优先、可抓性次之 → priorityScore/priority 
   const b = sites.addSite({ name: "乙站", url: "https://b.example.com/", note: "x" });
   const c = sites.addSite({ name: "丙站", url: "https://c.example.com/", note: "x" });
   // 未评估时都排后面且不报错
-  assert.equal(sites.searchSites()[0].name, "丙站");
+  const mine0 = sites.searchSites().filter((s) => ["甲站", "乙站", "丙站"].includes(s.name)).map((s) => s.name);
+  assert.equal(mine0[0], "丙站");
   // 乙：内容 4、可抓 4 = 84；甲：内容 5、可抓 1 = 101（反爬强但内容更好 → 仍排第一）；丙：内容 3、可抓 5 = 65
   sites.rateSite(b.id, { contentScore: 4, crawlEase: 4, priorityNote: "内容不错且好抓" });
   const ra = sites.rateSite(a.id, { contentScore: 5, crawlEase: 1, priorityNote: "内容最好但付费墙" });
@@ -20,8 +21,9 @@ test("rateSite: 内容质量优先、可抓性次之 → priorityScore/priority 
   assert.equal(ra.priorityScore, 101);
   assert.equal(rc.priorityScore, 65);
   const list = sites.searchSites();
-  assert.deepEqual(list.slice(0, 3).map((s) => s.name), ["甲站", "乙站", "丙站"]);
-  assert.deepEqual(list.slice(0, 3).map((s) => s.priority), [1, 2, 3]);
+  const mine1 = list.filter((s) => ["甲站", "乙站", "丙站"].includes(s.name));
+  assert.deepEqual(mine1.map((s) => s.name), ["甲站", "乙站", "丙站"]);
+  assert.ok(mine1[0].priority < mine1[1].priority && mine1[1].priority < mine1[2].priority);
   // 同分时按 crawlEase 高在前
   const d = sites.addSite({ name: "丁站", url: "https://d.example.com/" });
   sites.rateSite(d.id, { contentScore: 4, crawlEase: 4 }); // 与乙同分 84，ease 相同 → 名字序

@@ -1,7 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
-import { writeJsonAtomic } from "./fsatomic";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
+
+/** 原子写 JSON（同目录临时文件 + rename）；内联一份让 sites.ts 保持零本地依赖，原生 TS 测试可直接加载。 */
+function writeJsonAtomic(file: string, value: unknown, pretty = false): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + ".tmp-" + process.pid + "-" + randomBytes(4).toString("hex");
+  try {
+    writeFileSync(tmp, JSON.stringify(value, null, pretty ? 1 : undefined), "utf8");
+    renameSync(tmp, file);
+  } catch (e) { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } throw e; }
+}
 
 export type Site = {
   id: string;

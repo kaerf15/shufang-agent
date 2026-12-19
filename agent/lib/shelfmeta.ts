@@ -1,6 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { writeJsonAtomic } from "./fsatomic";
+import { randomBytes } from "node:crypto";
+
+function writeJsonAtomic(file: string, value: unknown, pretty = false): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + ".tmp-" + process.pid + "-" + randomBytes(4).toString("hex");
+  try {
+    writeFileSync(tmp, JSON.stringify(value, null, pretty ? 1 : undefined), "utf8");
+    renameSync(tmp, file);
+  } catch (e) { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } throw e; }
+}
 
 export type ShelfMeta = { pins: string[]; groups: Record<string, string> };
 const FILE = process.env.SHELF_META_FILE || "/opt/shufang-agent-data/shelf-meta.json";
