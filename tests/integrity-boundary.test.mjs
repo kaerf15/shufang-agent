@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { registerTsExtensionless } from "./ts-loader.mjs";
+registerTsExtensionless();
 const root = mkdtempSync(join(tmpdir(), "shufang-boundary-"));
 process.env.BOOKS_DIR = join(root, "books");
 mkdirSync(process.env.BOOKS_DIR, { recursive: true });
