@@ -1481,12 +1481,23 @@
     }
     return '<details class="think act"><summary><span class="think-ic">⏱</span><span class="think-label">' + esc(sum) + '</span><span class="think-caret">▸</span></summary><div class="think-body tl-body">' + (body || '<div class="tl-item"><span class="tl-dot"></span><span class="tl-name">没有额外操作</span></div>') + '<div class="tl-tip">点任意一步可看详情</div></div></details>';
   }
+  function argPreviewTail(raw) {
+    var t = String(raw || '');
+    try {
+      t = t.replace(/\\u([0-9a-fA-F]{4})/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
+           .replace(/\\n/g, '\n').replace(/\\t/g, ' ').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    } catch (e) { }
+    // 去掉 JSON 键名/结构噪音：只显示最近一段可读内容
+    t = t.replace(/\{"slug":"[^"]*",?/g, '').replace(/"(addChapters|text|paragraphs|title|replaceText|appendText|content)":\s*/g, '\n').replace(/[\[\]{}]/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return t.length > 500 ? '…' + t.slice(-500) : t;
+  }
   function msgHtml(m) {
     if (m.role === 'user') return '<div class="msg out"><div class="bubble">' + (m.ctx ? '<span class="ctx-tag">' + esc(m.ctx) + '</span>' : '') + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
     var th = thinkHtml(m, !!m.pending) + actHtml(m, !!m.pending);
     if (m.pending) {
       var etxt = (m.t0 && chat.busy) ? ' · 已 ' + Math.floor((Date.now() - m.t0) / 1000) + 's' : '';
       if (m.liveText) return '<div class="msg in">' + th + '<div class="bubble"><div class="live-txt">' + md(m.liveText + '▍') + '</div><div class="live-foot">' + esc(chat.pendingStatus || '正在回答…') + etxt + '</div></div></div>';
+      if (m.writePreview) return '<div class="msg in">' + th + '<div class="bubble"><div class="write-preview"><div class="wp-head">' + esc(chat.pendingStatus || '正在写入内容…') + ' · 已 ' + (m.writePreview.chars || 0) + ' 字</div><div class="wp-body">' + esc(argPreviewTail(m.writePreview.raw)) + '<span class="wp-caret">▍</span></div></div><div class="live-foot">内容正在生成中' + etxt + '</div></div></div>';
       return '<div class="msg in">' + th + '<div class="bubble"><span class="typing"><span class="dots"><i></i><i></i><i></i></span>' + esc(chat.pendingStatus || '正在思考…') + etxt + '</span></div></div>';
     }
     var mi = chat.msgs.indexOf(m);
@@ -1617,7 +1628,7 @@
   }
   function resetLive(ctrl) {
     var p = firstPending(); if (p) p.liveText = '';
-    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.lastDataAt = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
+    ctrl.parts = {}; ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.inputName = ''; ctrl.inputRaw = ''; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.lastDataAt = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…';
   }
   function onProgress(ctrl, pr) {
     if (!ctrl || !pr || !pr.data) return;
@@ -1625,8 +1636,18 @@
     var p = firstPending(); if (!p) return;
     // 工具调用参数增量（例如 batch_edit 正在写 2 万字章节）：eve 以 call.input / call.progress 发来，不是正文 content.delta
     if (pr.type === 'call.input' || pr.type === 'call.progress') {
-      if (pr.type === 'call.input') { ctrl.inputChars = (ctrl.inputChars || 0) + ((pr.data.delta || '').length); chat.pendingStatus = '正在生成内容 · 已 ' + ctrl.inputChars + ' 字'; }
-      else { chat.pendingStatus = '正在处理…'; }
+      if (pr.type === 'call.input') {
+        var dlt = pr.data.delta || '';
+        if (pr.data.name) ctrl.inputName = pr.data.name;
+        if (pr.data.kind) ctrl.inputKind = pr.data.kind;
+        ctrl.inputChars = (ctrl.inputChars || 0) + dlt.length;
+        ctrl.inputRaw = (ctrl.inputRaw || '') + dlt;
+        var isWriteTool = /^(edit_book|batch_edit|create_book|edit_file|write_file)$/.test(ctrl.inputName || '');
+        if (isWriteTool && ctrl.inputChars > 40) {
+          p.writePreview = { raw: ctrl.inputRaw, name: ctrl.inputName, chars: ctrl.inputChars };
+          chat.pendingStatus = '正在写入内容…';
+        } else { p.writePreview = null; chat.pendingStatus = '正在生成操作内容 · 已 ' + ctrl.inputChars + ' 字'; }
+      } else { chat.pendingStatus = '正在处理…'; }
       scheduleLiveRender(); return;
     }
     if (pr.type !== 'content.delta') return;
@@ -1643,6 +1664,7 @@
       p.think = capThink(th); scheduleLiveRender(); return;
     }
     if (dk !== 'text') return; // 其他非文本增量忽略
+    if (p.writePreview) p.writePreview = null;
     if (pr.data.phase !== 'narration' && p.thinkMs == null && ctrl.turnStart) p.thinkMs = Date.now() - ctrl.turnStart;
     if (ctrl.liveParts[id] == null) ctrl.liveParts[id] = '';
     ctrl.liveParts[id] += pr.data.delta || '';
@@ -1657,7 +1679,7 @@
       ctrl.turnsStarted++;
       if (ctrl.turnsStarted - 1 === chat.base) {
         var p = firstPending(); if (p) { p.liveText = ''; p.think = ''; p.thinkMs = null; p.durMs = null; p.timeline = []; }
-        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
+        ctrl.liveParts = {}; ctrl.thinkParts = {}; ctrl.deltaKinds = {}; ctrl.inputChars = 0; ctrl.inputName = ''; ctrl.inputRaw = ''; ctrl.timeline = []; ctrl.turnStart = Date.now(); ctrl.tool = null; chat.pendingStatus = '正在思考…'; scheduleLiveRender();
       }
       return;
     }
