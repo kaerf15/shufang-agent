@@ -1055,7 +1055,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
     if (!chat.busy && !firstPending()) {
       // 换了一本书提问：开新会话，别把上一本书的上下文拖进来
-      if (aiLastBook && aiLastBook !== reader.book.slug && chat.sid) { stopStream(); chat.sid = null; chat.base = 0; }
+      if (aiLastBook && aiLastBook !== reader.book.slug && chat.sid) { stopStream(); chat.sid = null; chat.base = 0; chat.cursor = null; }
       aiLastBook = reader.book.slug;
     }
     ta.value = ''; aiAutosize();
@@ -1526,16 +1526,16 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   });
 
   /* ================= 助手 ================= */
-  var chat = { sid: null, msgs: [], base: 0, busy: false, pendingStatus: '' };
+  var chat = { sid: null, msgs: [], base: 0, cursor: null, busy: false, pendingStatus: '' };
   try {
     var saved = JSON.parse(localStorage.getItem('shufang.agent.v4') || 'null');
     if (saved && Array.isArray(saved.msgs)) {
-      chat.sid = saved.sid || null; chat.msgs = saved.msgs; chat.base = saved.base || 0;
+      chat.sid = saved.sid || null; chat.msgs = saved.msgs; chat.base = saved.base || 0; chat.cursor = (typeof saved.cursor === 'number') ? saved.cursor : null;
       chat.msgs.forEach(function (m) { if (m.pending) { m.pending = false; if (!m.content) m.content = '（上次回答没有完成，可以重新问一次）'; } });
     }
   } catch (e) { }
   function persistChat() {
-    try { localStorage.setItem('shufang.agent.v4', JSON.stringify({ sid: chat.sid, msgs: chat.msgs.slice(-80), base: chat.base })); } catch (e) { }
+    try { localStorage.setItem('shufang.agent.v4', JSON.stringify({ sid: chat.sid, msgs: chat.msgs.slice(-80), base: chat.base, cursor: chat.cursor })); } catch (e) { }
   }
   function quickPrompts() {
     var first = shelf.books && shelf.books[0];
@@ -1845,23 +1845,23 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     line = line.trim(); if (!line) return;
     ctrl.lastDataAt = Date.now();
     var o; try { o = JSON.parse(line); } catch (e) { return; }
-    if (o.$eve) return; // heartbeat / lease-ended / stream.ended
-    if (o.progress) { onProgress(ctrl, o.progress); return; }
+    if (o.$eve) { if (o.$eve === 'stream.ended') ctrl.streamEnded = true; return; } // transport 记录不计入行游标
+    if (o.progress) { ctrl.cursor = (ctrl.cursor || 0) + 1; if (streamCtl === ctrl && ctrl.sid === chat.sid) chat.cursor = ctrl.cursor; onProgress(ctrl, o.progress); return; }
     if (!o.facts) return;
+    ctrl.cursor = (ctrl.cursor || 0) + 1; if (streamCtl === ctrl && ctrl.sid === chat.sid) chat.cursor = ctrl.cursor;
     for (var i = 0; i < o.facts.length; i++) onFact(ctrl, o.facts[i]);
   }
   function scheduleReconnect(ctrl) {
     if (ctrl.closed || streamCtl !== ctrl) return;
     if (ctrl.retries >= 30) { failAllPending('连接中断了，可以点下面按钮重试'); return; }
     ctrl.retries++;
-    ctrl.turnsStarted = 0; ctrl.seenSettled = 0; ctrl.settledSkipped = chat.base;
     setTimeout(function () { if (ctrl.closed || streamCtl !== ctrl || !firstPending()) return; openStream(ctrl); }, Math.min(4000, 600 * ctrl.retries));
   }
   async function openStream(ctrl) {
-    resetLive(ctrl); renderChat(); scrollChatBottom();
+    if (!ctrl.connectedOnce) { resetLive(ctrl); renderChat(); scrollChatBottom(); ctrl.connectedOnce = true; }
     try {
-      var r = await fetch('eve/v1/session/' + encodeURIComponent(ctrl.sid) + '/stream?follow=true', { headers: { 'Accept': 'application/x-ndjson' }, signal: ctrl.abort.signal });
-      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) { chat.sid = null; chat.base = 0; failAllPending('连接被服务重启打断了'); } return; }
+      var r = await fetch('eve/v1/session/' + encodeURIComponent(ctrl.sid) + '/stream?follow=true&startIndex=' + (ctrl.cursor || 0), { headers: { 'Accept': 'application/x-ndjson' }, signal: ctrl.abort.signal });
+      if (r.status === 404 || r.status === 409 || r.status === 410) { if (streamCtl === ctrl && !ctrl.closed) { chat.sid = null; chat.base = 0; chat.cursor = null; failAllPending('连接被服务重启打断了'); } return; }
       if (!r.ok || !r.body) throw new Error('stream HTTP ' + r.status);
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
       while (true) {
@@ -1872,6 +1872,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
         for (var i = 0; i < lines.length; i++) { if (ctrl.closed) return; onStreamLine(ctrl, lines[i]); }
       }
       if (ctrl.closed || streamCtl !== ctrl) return;
+      if (ctrl.streamEnded) { chat.sid = null; chat.base = 0; chat.cursor = null; failAllPending('这条会话已结束，请重新发送'); return; }
       if (firstPending()) scheduleReconnect(ctrl); else stopStream();
     } catch (e) {
       if (ctrl.closed || streamCtl !== ctrl || (ctrl.abort && ctrl.abort.signal.aborted)) return;
@@ -1882,7 +1883,9 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     if (!chat.sid || !firstPending()) return;
     if (streamCtl && streamCtl.sid === chat.sid && !streamCtl.closed) return;
     stopStream();
-    var ctrl = { sid: chat.sid, abort: new AbortController(), closed: false, turnsStarted: 0, seenSettled: 0, settledSkipped: chat.base, parts: {}, liveParts: {}, tool: null, retries: 0 };
+    // 从上次读到的位置续读（eve stream 支持 startIndex 行游标）：不再每次重放整个会话历史
+    var resume = (typeof chat.cursor === 'number' && chat.cursor > 0);
+    var ctrl = { sid: chat.sid, abort: new AbortController(), closed: false, turnsStarted: resume ? chat.base : 0, seenSettled: resume ? chat.base : 0, settledSkipped: chat.base, cursor: resume ? chat.cursor : 0, connectedOnce: resume, parts: {}, liveParts: {}, deltaKinds: {}, thinkParts: {}, tool: null, retries: 0 };
     streamCtl = ctrl;
     openStream(ctrl);
   }
@@ -1925,7 +1928,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     try {
       var lastAsk = +(localStorage.getItem('shudan.lastAskAt') || 0);
       // 超过 1 小时没聊过：自动开新会话（旧会话上下文太长会越来越慢），界面历史保留
-      if (!chat.busy && !firstPending() && chat.sid && lastAsk && Date.now() - lastAsk > 3600000) { stopStream(); chat.sid = null; chat.base = 0; }
+      if (!chat.busy && !firstPending() && chat.sid && lastAsk && Date.now() - lastAsk > 3600000) { stopStream(); chat.sid = null; chat.base = 0; chat.cursor = null; }
     } catch (e) { }
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
@@ -1936,14 +1939,14 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
     try {
       var res;
       if (!chat.sid) {
-        chat.base = 0;
+        chat.base = 0; chat.cursor = null;
         res = await postMsg('eve/v1/session', { message: text });
         if (res.__expired || res.__error) throw new Error(errText(res.__error, '消息没发出去，请再试一次'));
         chat.sid = res.sessionId;
       } else {
         res = await postMsg('eve/v1/session/' + encodeURIComponent(chat.sid), { message: text });
         if (res.__expired) {
-          chat.sid = null; chat.base = 0;
+          chat.sid = null; chat.base = 0; chat.cursor = null;
           res = await postMsg('eve/v1/session', { message: text });
         }
         if (res.__error || res.__expired) throw new Error(errText(res.__error, '消息没发出去，请再试一次'));
@@ -1969,7 +1972,7 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       try { fetch('eve/v1/session/' + encodeURIComponent(chat.sid) + '/end', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(function () { }); } catch (e) { }
     }
     stopStream();
-    chat = { sid: null, msgs: [], base: 0, busy: false, pendingStatus: '' };
+    chat = { sid: null, msgs: [], base: 0, cursor: null, busy: false, pendingStatus: '' };
     persistChat(); renderChat(); toast('已开始新对话');
   });
 
