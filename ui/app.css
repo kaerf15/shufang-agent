@@ -425,3 +425,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 /* ===== 断线重试按钮 ===== */
 .retry-btn{display:inline-flex;align-items:center;gap:4px;margin-top:7px;padding:5px 12px;border-radius:999px;border:none;background:var(--blue);color:#fff;font-size:13px;font-weight:600;line-height:1.4}
 .retry-btn:active{opacity:.85}
+
+/* ===== 章节加载骨架 / 阅读器AI条按钮 ===== */
+.rd-skeleton{padding:26px 22px}
+.rd-skeleton i{display:block;height:15px;border-radius:7px;margin:11px 0;background:linear-gradient(90deg,var(--fill) 25%,var(--fill2) 37%,var(--fill) 63%);background-size:400% 100%;animation:rds 1.3s ease infinite}
+.rd-skeleton i:nth-child(1){width:52%;height:22px;margin-bottom:22px}
+.rd-skeleton i:nth-child(2){width:96%}.rd-skeleton i:nth-child(3){width:90%}.rd-skeleton i:nth-child(4){width:94%}.rd-skeleton i:nth-child(5){width:62%}
+@keyframes rds{0%{background-position:100% 0}100%{background-position:0 0}}
+.ai-composer .round-btn{flex:none}
+.ai-sheet .sheet-head .nav-btn{min-width:56px}
+@media (prefers-reduced-motion:reduce){.rd-skeleton i{animation:none}}

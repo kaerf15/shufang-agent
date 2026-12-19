@@ -274,6 +274,9 @@
     stopTTS(); teardownStream();
     var token = streamToken;
     reader.view = 'reader';
+    var cc = chapterCache[reader.book.slug];
+    var chit = cc && cc.map[i0] && cc.map[i0].data;
+    if (!chit) { pageBody.innerHTML = '<div class="rd-skeleton"><i></i><i></i><i></i><i></i><i></i></div>'; pageOpen(); $('#pageToc').hidden = false; }
     try {
       var ch = await fetchChapter(i0);
       if (token !== streamToken || !reader.book) return;
@@ -408,8 +411,15 @@
       host.innerHTML = h;
     }
     host.scrollTop = host.scrollHeight;
+    updateAiSendBtn();
   }
   function aiAutosize() { var t = $('#aiTa'); t.style.height = 'auto'; t.style.height = Math.min(100, t.scrollHeight) + 'px'; }
+  function updateAiSendBtn() {
+    var b = $('#aiSend'); if (!b) return;
+    var hasText = !!($('#aiTa').value || '').trim();
+    if (chat.busy && !hasText) { b.classList.add('stop'); b.setAttribute('aria-label', '停止回答'); b.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.2"/></svg>'; }
+    else { b.classList.remove('stop'); b.setAttribute('aria-label', '发送'); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg>'; }
+  }
   var aiLastBook = null;
   function aiSend() {
     var ta = $('#aiTa'); var text = (ta.value || '').trim(); if (!text || !reader.book) return;
@@ -422,9 +432,15 @@
     var ctxLabel = '《' + reader.book.title + '》第 ' + (Math.max(0, reader.index) + 1) + ' 节 · ' + ((reader.chapter && reader.chapter.title) || '');
     sendMessage('（我在读' + ctxLabel + '）' + text, text, ctxLabel);
   }
-  $('#aiTa').addEventListener('input', aiAutosize);
-  $('#aiTa').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); aiSend(); } });
-  $('#aiSend').addEventListener('click', aiSend);
+  $('#aiTa').addEventListener('input', function () { aiAutosize(); updateAiSendBtn(); });
+  $('#aiTa').addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (chat.busy && !($('#aiTa').value || '').trim()) cancelTurn(); else aiSend(); } });
+  $('#aiSend').addEventListener('click', function () { if (chat.busy && !($('#aiTa').value || '').trim()) { cancelTurn(); return; } aiSend(); });
+  var aiNewBtn = $('#aiNewChat');
+  if (aiNewBtn) aiNewBtn.addEventListener('click', function () {
+    if (chat.busy || firstPending()) { toast('上一条还在回答，等它答完再开新对话'); return; }
+    stopStream(); chat.sid = null; chat.base = 0; chat.cursor = null; chat.msgs = []; aiLastBook = null;
+    persistChat(); renderChat(); renderAi(); toast('已开启新对话');
+  });
   $('#aiClose').addEventListener('click', closeAiSheet);
   $('#aiBackdrop').addEventListener('click', closeAiSheet);
 
@@ -1054,19 +1070,35 @@
     });
     if (typeof renderAi === 'function') renderAi();
   }
+  function refreshOpenBookAfterAI() {
+    if (!reader.book || pageView.hidden) return;
+    var slug = reader.book.slug;
+    fetch('eve/v1/web/book?slug=' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (b) {
+      if (!b || b.error || !reader.book || reader.book.slug !== slug) return;
+      if (JSON.stringify(b) === JSON.stringify(reader.book)) return;
+      try { delete chapterCache[slug]; } catch (e) { }
+      var oldView = reader.view;
+      reader.book = b;
+      if (oldView === 'detail') { renderDetail(); return; }
+      if (oldView === 'reader') {
+        var cur = Math.min(reader.index != null ? reader.index : 0, Math.max(0, b.toc.length - 1));
+        openReader(cur, 0);
+      }
+    }).catch(function () { });
+  }
   function retryFailed(aiIdx) {
     if (chat.busy) { toast('等这条回答完再重试'); return; }
     var m = chat.msgs[aiIdx]; if (!m || m.role !== 'assistant' || !m.failed) return;
     var ui = -1;
     for (var j = aiIdx - 1; j >= 0; j--) { if (chat.msgs[j].role === 'user') { ui = j; break; } }
     if (ui < 0) return;
-    var text = chat.msgs[ui].content || '';
+    var um = chat.msgs[ui]; var text = um.raw || um.content || ''; var disp = um.content || text; var ctx = um.ctx || '';
     chat.msgs.splice(aiIdx, 1); chat.msgs.splice(ui, 1);
     persistChat(); renderChat();
-    sendMessage(text);
+    sendMessage(text, disp, ctx);
   }
   function scrollChatBottom() { var sc = $('#chatScroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function setBusy(b) { chat.busy = b; updateSendBtn(); if (typeof updateAiPill === 'function') updateAiPill(); }
+  function setBusy(b) { chat.busy = b; updateSendBtn(); if (typeof updateAiSendBtn === 'function') updateAiSendBtn(); if (typeof updateAiPill === 'function') updateAiPill(); }
   function updateSendBtn() {
     var b = $('#send'), hasText = !!($('#ta').value || '').trim();
     if (chat.busy && !hasText) {
@@ -1197,6 +1229,7 @@
       if (state.tab !== 'assistant') chat.unseen = true;
       persistChat(); renderChat(); scrollChatBottom();
       if (shelf.loaded) loadBooks();
+      if (typeof refreshOpenBookAfterAI === 'function') refreshOpenBookAfterAI();
       if (!firstPending()) { stopStream(); setBusy(false); if (typeof updateAiPill === 'function') updateAiPill(); }
       else { chat.pendingStatus = '正在思考…'; scheduleLiveRender(); }
     }
@@ -1292,7 +1325,7 @@
     } catch (e) { }
     var wasBusy = chat.busy;
     var taEl = $('#ta'); taEl.value = ''; autosize(); updateSendBtn();
-    chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '' });
+    chat.msgs.push({ role: 'user', content: (displayText || text).trim(), ctx: ctxLabel || '', raw: text });
     chat.msgs.push({ role: 'assistant', content: '', pending: true, think: '' });
     if (!wasBusy) chat.pendingStatus = '正在思考…';
     persistChat(); renderChat(); scrollChatBottom(); setBusy(true);
@@ -1336,60 +1369,69 @@
     persistChat(); renderChat(); toast('已开始新对话');
   });
 
-  /* ================= 语音输入：压缩录音直传 → 服务器转码 → DeepSeek ASR → 自动发送 ================= */
+  /* ================= 语音输入：压缩录音直传 → 服务器转码 → DeepSeek ASR → 自动发送（主输入框 & 阅读器 AI 抽屉共用） ================= */
   var rec = null, chunks = [], recording = false, mediaStream = null, recTimer = null, recStart = 0, micBusy = false;
-  var micBtn = $('#mic'), micPh = '', micHTML = micBtn ? micBtn.innerHTML : '';
-  function setMicBusy(b) { micBusy = b; micBtn.disabled = b; micBtn.classList.toggle('busy', b); }
-  function stopStream() { if (mediaStream) { try { mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { } mediaStream = null; } }
-  function fmtSec(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+  var micBtn = $('#mic'), aiMicBtn = $('#aiMic');
+  var micHTML = micBtn ? micBtn.innerHTML : '', aiMicHTML = aiMicBtn ? aiMicBtn.innerHTML : '';
+  var voiceTarget = null;
+  function stopMedia() { if (mediaStream) { try { mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { } mediaStream = null; } }
+  function fmtClock(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+  function setMicBusy(b) { micBusy = b; [micBtn, aiMicBtn].forEach(function (bn) { if (bn) { bn.disabled = b; bn.classList.toggle('busy', b); } }); }
   function tickRec() {
+    if (!voiceTarget) return;
     var sec = Math.floor((Date.now() - recStart) / 1000);
-    ta.placeholder = '正在录音 ' + fmtSec(sec) + ' · 点 ■ 结束';
+    voiceTarget.input.placeholder = '正在录音 ' + fmtClock(sec) + ' · 点 ■ 结束';
     if (sec >= 110) { try { rec.stop(); } catch (e) { } }
   }
-  async function toggleMic() {
+  async function toggleMicFor(which) {
     if (micBusy) return;
-    if (recording) { try { rec.stop(); } catch (e) { } return; }
+    var target = which === 'ai'
+      ? { input: $('#aiTa'), btn: aiMicBtn, html: aiMicHTML, ph: '问这一章：剧情、人物、原文意思…', mode: 'ai' }
+      : { input: ta, btn: micBtn, html: micHTML, ph: '想找什么书？或问点剧情…', mode: 'main' };
+    if (!target.input || !target.btn) return;
+    if (recording) { if (voiceTarget === target) { try { rec.stop(); } catch (e) { } } return; }
     if (!window.isSecureContext) {
       var httpsUrl = 'https://43.156.152.70.sslip.io/books/agent/';
       if (confirm('语音输入需要安全连接才能用麦克风，当前页面不是安全连接。\n\n换到安全地址重新打开？\n' + httpsUrl)) location.href = httpsUrl;
       return;
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      toast('这个浏览器不支持录音，请用 Safari 或 Chrome 最新版打开'); return;
-    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { toast('这个浏览器不支持录音，请用 Safari 或 Chrome 最新版打开'); return; }
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       var preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'], mime = '';
       for (var i = 0; i < preferred.length; i++) { if (MediaRecorder.isTypeSupported(preferred[i])) { mime = preferred[i]; break; } }
       rec = new MediaRecorder(mediaStream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
-      chunks = [];
+      chunks = []; voiceTarget = target;
       rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
       rec.onstop = async function () {
         recording = false; if (recTimer) { clearInterval(recTimer); recTimer = null; }
-        micBtn.classList.remove('rec'); micBtn.innerHTML = micHTML; stopStream();
-        ta.placeholder = micPh || '想找什么书？或问点剧情…';
+        var tg = voiceTarget || target;
+        tg.btn.classList.remove('rec'); tg.btn.innerHTML = tg.html; stopMedia();
+        tg.input.placeholder = tg.ph;
         if (!chunks.length) { toast('没录到声音'); return; }
         var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         if (blob.size < 800) { toast('太短了，再说一次'); return; }
         var ext = blob.type.indexOf('mp4') >= 0 ? 'm4a' : (blob.type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
-        setMicBusy(true); ta.placeholder = '正在识别语音…';
+        setMicBusy(true); tg.input.placeholder = '正在识别语音…';
         try {
           var fd = new FormData(); fd.append('file', blob, 'voice.' + ext);
           var r = await fetch('eve/v1/web/asr', { method: 'POST', body: fd });
           var j = await r.json();
           if (!r.ok || j.error || !j.text) { toast(errText(j.error, '没听清，再说一次')); return; }
-          ta.value = j.text; autosize(); updateSendBtn();
-          sendMessage(j.text);
+          tg.input.value = j.text;
+          if (tg.mode === 'ai') { aiAutosize(); updateAiSendBtn(); aiSend(); }
+          else { autosize(); updateSendBtn(); sendMessage(j.text); }
         } catch (e) { toast('语音识别没成功，请再试一次'); }
-        finally { setMicBusy(false); ta.placeholder = micPh || '想找什么书？或问点剧情…'; }
+        finally { setMicBusy(false); tg.input.placeholder = tg.ph; voiceTarget = null; }
       };
-      rec.start(); recording = true; recStart = Date.now(); micPh = ta.placeholder;
-      micBtn.classList.add('rec'); micBtn.textContent = '■';
+      rec.start(); recording = true; recStart = Date.now();
+      target.input.placeholder = '正在录音 0:00 · 点 ■ 结束';
+      target.btn.classList.add('rec'); target.btn.textContent = '■';
       recTimer = setInterval(tickRec, 500);
-    } catch (e) { stopStream(); recording = false; toast('麦克风没开成，请在浏览器里允许麦克风权限后再试'); }
+    } catch (e) { stopMedia(); recording = false; voiceTarget = null; toast('麦克风没开成，请在浏览器里允许麦克风权限后再试'); }
   }
-  micBtn.addEventListener('click', toggleMic);
+  if (micBtn) micBtn.addEventListener('click', function () { toggleMicFor('main'); });
+  if (aiMicBtn) aiMicBtn.addEventListener('click', function () { toggleMicFor('ai'); });
 
   /* ---------- AI 回复里的应用内链接：book:// chapter:// listen:// ---------- */
   async function actOnLink(kind, slug, idx, label) {
