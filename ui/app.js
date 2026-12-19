@@ -1231,6 +1231,17 @@
     }).catch(function () { $('#siteEmpty').hidden = true; $('#siteList').innerHTML = '<div class="empty"><div class="empty-title">书源没加载出来</div><span class="empty-desc">请检查网络后再试</span><div class="empty-actions"><button class="linkbtn pill" type="button" data-retry-sites="1">重新加载</button></div></div>'; });
   }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+  function noteHtml(note) {
+    var lines = String(note || '').split(/\n+/).filter(function (x) { return x.trim(); });
+    var h = '<div class="site-note">';
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].trim();
+      var m = ln.match(/^(定位|适合|访问|状态|补注|注意)[：:]\s*(.*)$/);
+      if (m) h += '<div class="nl"><span class="nl-k">' + esc(m[1]) + '</span><span class="nl-v">' + esc(m[2]) + '</span></div>';
+      else h += '<div class="nl">' + esc(ln) + '</div>';
+    }
+    return h + '</div>';
+  }
   function renderSites() {
     var kw = ($('#siteSearch').value || '').trim().toLowerCase();
     var arr = sites.list.filter(function (s) {
@@ -1251,7 +1262,7 @@
         '<div class="site-main">' +
         '<div class="site-name">' + esc(s.name) + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg></div>' +
         '<div class="site-sub">' + esc(sub) + '</div>' +
-        (s.note ? '<div class="site-note">' + esc(s.note) + '</div>' : '') +
+        (s.note ? noteHtml(s.note) + '<button class="site-note-toggle" type="button">展开全部 ›</button>' : '') +
         (tags ? '<div class="site-tags">' + tags + '</div>' : '') +
         '</div>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>' +
@@ -1272,6 +1283,8 @@
       fetch('eve/v1/web/sites/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () { loadSites(); toast('已删除'); });
       return;
     }
+    var tog = e.target.closest('.site-note-toggle');
+    if (tog) { e.stopPropagation(); var rr = tog.closest('.site-row'); if (rr) { rr.classList.toggle('note-open'); tog.textContent = rr.classList.contains('note-open') ? '收起 ‹' : '展开全部 ›'; } return; }
     var row = e.target.closest('.site-row'); if (!row) return;
     if (state.editing) {
       var sid = row.getAttribute('data-id');
