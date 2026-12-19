@@ -1,6 +1,6 @@
 import { defineMemory } from "eve/memory";
 import { fileMemory, MemoryDocumentConflictError, type MemoryDocumentBackend } from "eve/memory/file";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -29,7 +29,9 @@ function localFileBackend(): MemoryDocumentBackend {
       if ((expectedVersion ?? null) !== (cur ? cur.version : null)) throw new MemoryDocumentConflictError("shufang-profile");
       mkdirSync(dirname(file), { recursive: true });
       const version = new Date().toISOString() + "-" + randomBytes(4).toString("hex");
-      writeFileSync(file, JSON.stringify({ content, version }), "utf8");
+      const tmp = file + ".tmp-" + randomBytes(4).toString("hex");
+      writeFileSync(tmp, JSON.stringify({ content, version }), "utf8");
+      renameSync(tmp, file); // 原子替换，避免写到一半崩溃/断电导致记忆文档损坏
       return { content, version };
     },
   };

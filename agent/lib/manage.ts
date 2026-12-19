@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { getBooks, resetLibraryCache, type Book } from "./library";
+import { analyzeBookIntegrity } from "./integrity";
 
 const BOOKS_DIR = process.env.BOOKS_DIR || "/srv/books-src/data/books";
 const BOOKS_OFF_DIR = process.env.BOOKS_OFF_DIR || join(dirname(BOOKS_DIR), "books_off");
@@ -165,6 +166,12 @@ function splitParagraphs(text: string): string[] {
 }
 
 /** 编辑书名/作者/简介/标签/配色/封面，或改某章标题、替换/追加正文；随后同步听书数据（不再构建网页）。 */
+/** 写边界统一挂上完整性摘要：不依赖模型记得主动调用 check_book_integrity。 */
+function integrityBrief(b: unknown) {
+  const r = analyzeBookIntegrity(b as { title?: string; chapters?: { t?: string; p?: string[] }[] });
+  return { ok: r.ok, score: r.score, summary: r.summary, issues: r.issues.slice(0, 8) };
+}
+
 export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR) {
   if (!isSafeSlug(slug)) return { ok: false, error: `无效的 slug "${String(slug)}"` };
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return { ok: false, error: "patch 必须是对象" };
@@ -324,6 +331,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
     slug,
     changed,
     chapterCount: b.chapters.length,
+    integrity: integrityBrief(b),
     rebuilt: build.ok,
     build: build.ok ? build.stdout : build.stderr || build.stdout,
     note: changed.length ? undefined : "没有提供可改的字段（可改 title/author/desc/chips/g1/g2/cover 或 chapter）",
@@ -408,6 +416,7 @@ export function createBook(input: NewBookInput) {
     ok: true, slug, title, author: book.author, chapters: chapters.length, wan,
     message: `已上架新书《${title}》（${chapters.length} 节，${wan} 万字）` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`),
     onShelfCount: getBooks().length,
+    integrity: integrityBrief(book),
   };
 }
 
@@ -549,5 +558,5 @@ export function replaceInBook(slug: string, find: string, replace: string, apply
   if (!apply || total === 0) return { ok: true, slug, find, replace: apply ? replace : undefined, occurrences: total, chapters: chaptersHit, applied: false, preview: !apply };
   publishSnapshot(slug, originalText); auditLog("replace_all", slug, `occurrences=${total}; find=${find.slice(0, 40)}`);
   writeFileSync(file, JSON.stringify(b), "utf8"); invalidateBookFileCache(); resetLibraryCache(); const build = rebuildSite();
-  return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok };
+  return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok, integrity: integrityBrief(b) };
 }
