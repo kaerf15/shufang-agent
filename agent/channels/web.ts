@@ -3,8 +3,9 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bookStats, getBooks } from "../lib/library";
+import { bookStats, getBookToc, getBooks } from "../lib/library";
 import { addSite, removeSite, searchSites, updateSite } from "../lib/sites";
+import { checkSite } from "../lib/sitecheck";
 import { APP_CSS, APP_HTML, APP_JS } from "../lib/ui";
 import { getJob, startPrefetch, ttsCacheStatus } from "../lib/tts";
 import { applyShelfMeta, getShelfMeta, updateShelfMeta } from "../lib/shelfmeta";
@@ -97,7 +98,7 @@ const TEXT_HEADERS = { "cache-control": "no-store" };
 
 /** 给前端资源加版本戳，避免手机浏览器缓存旧 UI */
 function versioned() {
-  const v = process.env.APP_VERSION || "20261220c";
+  const v = process.env.APP_VERSION || "20261220d";
   return {
     html: APP_HTML.replace(/app\.css/g, "app.css?v=" + v).replace(/app\.js/g, "app.js?v=" + v),
     css: APP_CSS,
@@ -155,7 +156,7 @@ export default defineChannel({
         chips: b.chips || [],
         g1: (b as { g1?: string }).g1 || "#8e8e93",
         g2: (b as { g2?: string }).g2 || "#3a3a3c",
-        toc: b.chapters.map((c, i) => ({ i, t: c.t, f: c.f || "" })),
+        toc: getBookToc(slug) ?? [],
       });
     }),
     GET("/eve/v1/web/chapter", async (request) => {
@@ -272,6 +273,12 @@ export default defineChannel({
       const q = new URL(request.url).searchParams.get("q") || "";
       const list = searchSites(q);
       return Response.json({ count: list.length, sites: list });
+    }),
+    GET("/eve/v1/web/site-check", async (request) => {
+      const id = new URL(request.url).searchParams.get("id") || "";
+      const result = await checkSite(id);
+      if (!result) return Response.json({ error: "没有找到这个书源" }, { status: 404 });
+      return Response.json(result);
     }),
     POST("/eve/v1/web/sites", async (request) => {
       try {

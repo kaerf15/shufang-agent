@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export type Chapter = { f?: string; t: string; p: string[]; img?: string };
@@ -25,6 +25,12 @@ const CATALOG_PATH = process.env.CATALOG_PATH || "/srv/books-src/data/catalog.js
 
 let booksCache: Book[] | null = null;
 let catalogCache: CatalogEntry[] | null = null;
+type BookFileMeta = { file: string; mtimeMs: number; size: number };
+let bookMeta = new WeakMap<Book, BookFileMeta>();
+
+export type TocEntry = { i: number; t: string; f: string };
+const TOC_CACHE_MAX = 100;
+let tocCache = new Map<string, { mtimeMs: number; size: number; toc: TocEntry[] }>();
 
 export function getBooks(): Book[] {
   if (booksCache) return booksCache;
@@ -33,8 +39,13 @@ export function getBooks(): Book[] {
   const books: Book[] = [];
   for (const f of files) {
     try {
-      const b = JSON.parse(readFileSync(join(BOOKS_DIR, f), "utf8")) as Book;
-      if (b && b.slug && Array.isArray(b.chapters)) books.push(b);
+      const file = join(BOOKS_DIR, f);
+      const st = statSync(file);
+      const b = JSON.parse(readFileSync(file, "utf8")) as Book;
+      if (b && b.slug && Array.isArray(b.chapters)) {
+        bookMeta.set(b, { file, mtimeMs: st.mtimeMs, size: st.size });
+        books.push(b);
+      }
     } catch {
       /* skip unreadable book */
     }
@@ -60,6 +71,33 @@ export function getCatalog(): CatalogEntry[] {
 export function resetLibraryCache() {
   booksCache = null;
   catalogCache = null;
+  bookMeta = new WeakMap<Book, BookFileMeta>();
+  tocCache.clear();
+}
+
+/** 按 slug+mtimeMs 缓存目录投影（上限 100 条）；返回逐项拷贝，调用方修改不会污染缓存。 */
+export function getBookToc(slug: string): TocEntry[] | null {
+  const book = getBooks().find((b) => b.slug === slug);
+  if (!book) return null;
+  const meta = bookMeta.get(book);
+  const mtimeMs = meta?.mtimeMs ?? 0;
+  const size = meta?.size ?? 0;
+  let entry = tocCache.get(slug);
+  if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== size) {
+    entry = {
+      mtimeMs,
+      size,
+      toc: book.chapters.map((c, i) => ({ i, t: c.t, f: c.f || "" })),
+    };
+  }
+  // 刷新 LRU 顺序并淘汰最久未用的条目
+  tocCache.delete(slug);
+  tocCache.set(slug, entry);
+  if (tocCache.size > TOC_CACHE_MAX) {
+    const oldest = tocCache.keys().next().value;
+    if (oldest !== undefined) tocCache.delete(oldest);
+  }
+  return entry.toc.map((x) => ({ ...x }));
 }
 
 export function bookStats(b: Book) {

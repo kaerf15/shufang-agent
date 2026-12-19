@@ -11,8 +11,40 @@ const BOOKS_HIST_DIR = process.env.BOOKS_HIST_DIR || join(dirname(BOOKS_DIR), "b
 const BOOKS_SRC = process.env.BOOKS_SRC || "/srv/books-src";
 const BUILD_SCRIPT = join(BOOKS_SRC, "build.py");
 
-function readBookFile(file: string): Book {
-  return JSON.parse(readFileSync(file, "utf8")) as Book;
+type BookFileCacheEntry = { mtimeMs: number; size: number; book: Book };
+const BOOK_FILE_CACHE_MAX = 100;
+const bookFileCache = new Map<string, BookFileCacheEntry>();
+
+/** 写/删/重命名后让 readBookFile 缓存失效（不传 file 清空全部；mtime 粒度可能只有 1s，不能只靠 mtime）。 */
+export function invalidateBookFileCache(file?: string): void {
+  if (file === undefined) bookFileCache.clear();
+  else bookFileCache.delete(file);
+}
+
+/** 按 (path, mtimeMs, size) 缓存解析结果；始终返回深拷贝，避免调用方修改污染缓存。 */
+export function readBookFile(file: string): Book {
+  const st = statSync(file);
+  const hit = bookFileCache.get(file);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+    // 刷新 LRU 位置
+    bookFileCache.delete(file);
+    bookFileCache.set(file, hit);
+    return structuredClone(hit.book);
+  }
+  let book: Book;
+  try {
+    book = JSON.parse(readFileSync(file, "utf8")) as Book;
+  } catch (e) {
+    bookFileCache.delete(file);
+    throw e;
+  }
+  bookFileCache.delete(file);
+  bookFileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, book });
+  if (bookFileCache.size > BOOK_FILE_CACHE_MAX) {
+    const oldest = bookFileCache.keys().next().value;
+    if (oldest !== undefined) bookFileCache.delete(oldest);
+  }
+  return structuredClone(book);
 }
 
 function findBookFile(dir: string, slug: string): string | null {
@@ -84,6 +116,7 @@ function moveBook(slug: string, from: string, to: string): { ok: boolean; messag
   if (findBookFile(to, slug)) return { ok: false, message: `目标目录已有同 slug 的书：${slug}` };
   const dest = freeDestPath(to, slug);
   renameSync(file, dest);
+  invalidateBookFileCache();
   resetLibraryCache();
   const build = rebuildSite();
   return {
@@ -283,6 +316,7 @@ export function editBook(slug: string, patch: BookPatch, dir: string = BOOKS_DIR
   }
   if (changed.length) { publishSnapshot(slug, originalText); auditLog("edit_book", slug, changed.join(",")); }
   writeFileSync(file, JSON.stringify(b), "utf8");
+  invalidateBookFileCache();
   resetLibraryCache();
   const build = rebuildSite();
   return {
@@ -366,6 +400,7 @@ export function createBook(input: NewBookInput) {
   if (input.cover) (book as { cover?: string }).cover = input.cover;
   if (input.source) book.source = input.source;
   writeFileSync(join(BOOKS_DIR, `${slug}.json`), JSON.stringify(book), "utf8");
+  invalidateBookFileCache();
   auditLog("create_book", slug, `title=${title}; chapters=${chapters.length}; chars=${chars}`);
   resetLibraryCache();
   const build = rebuildSite();
@@ -400,6 +435,7 @@ export function deleteBook(slug: string): { ok: boolean; message: string } {
       if (dir === BOOKS_DIR) { try { publishSnapshot(slug, readFileSync(file, "utf8")); } catch { /* ignore */ } }
       const dest = freeDestPath(BOOKS_TRASH_DIR, slug);
       renameSync(file, dest);
+      invalidateBookFileCache();
       auditLog("delete_book_to_trash", slug, dir === BOOKS_OFF_DIR ? "was_off_shelf" : "was_on_shelf");
       resetLibraryCache();
       const build = rebuildSite();
@@ -417,6 +453,7 @@ export function purgeBook(slug: string): { ok: boolean; message: string } {
     if (file) { rmSync(file, { force: true }); removed = true; }
   }
   if (!removed) return { ok: false, message: `No book with slug "${slug}"` };
+  invalidateBookFileCache();
   // 清理该书的资源与历史：封面、插图目录、历史快照（避免残留孤儿文件）
   try {
     const assets = process.env.SHUDAN_ASSETS_DIR || "/srv/shudan-assets";
@@ -450,6 +487,7 @@ export function restoreTrash(slug: string): { ok: boolean; message: string } {
   if (findBookFile(BOOKS_OFF_DIR, slug)) return { ok: false, message: `下架区已有同 slug 的书：${slug}` };
   const dest = freeDestPath(BOOKS_DIR, slug);
   renameSync(file, dest);
+  invalidateBookFileCache();
   resetLibraryCache(); const build = rebuildSite();
   return { ok: true, message: `已从回收站恢复《${slug}》` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
 }
@@ -488,6 +526,7 @@ export function rollbackBook(slug: string, snapshot?: string): { ok: boolean; me
   const dest = shelfFile || freeDestPath(BOOKS_DIR, slug);
   writeFileSync(dest, text, "utf8");
   for (const dir of [BOOKS_OFF_DIR, BOOKS_TRASH_DIR]) { const f = findBookFile(dir, slug); if (f) rmSync(f, { force: true }); }
+  invalidateBookFileCache();
   auditLog("rollback_book", slug, `snapshot=${pick}`);
   resetLibraryCache(); const build = rebuildSite();
   return { ok: true, message: `已把《${slug}》回滚到快照 ${pick}` + (build.ok ? "，听书数据已同步。" : `，但听书数据同步失败：${build.stderr || build.stdout}`) };
@@ -509,6 +548,6 @@ export function replaceInBook(slug: string, find: string, replace: string, apply
   }
   if (!apply || total === 0) return { ok: true, slug, find, replace: apply ? replace : undefined, occurrences: total, chapters: chaptersHit, applied: false, preview: !apply };
   publishSnapshot(slug, originalText); auditLog("replace_all", slug, `occurrences=${total}; find=${find.slice(0, 40)}`);
-  writeFileSync(file, JSON.stringify(b), "utf8"); resetLibraryCache(); const build = rebuildSite();
+  writeFileSync(file, JSON.stringify(b), "utf8"); invalidateBookFileCache(); resetLibraryCache(); const build = rebuildSite();
   return { ok: true, slug, occurrences: total, chapters: chaptersHit, applied: true, rebuilt: build.ok };
 }
