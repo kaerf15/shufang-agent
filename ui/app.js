@@ -1236,7 +1236,7 @@
     var h = '<div class="site-note">';
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i].trim();
-      var m = ln.match(/^(定位|适合|访问|状态|补注|注意)[：:]\s*(.*)$/);
+      var m = ln.match(/^(定位|藏书|反爬|收费|适合|访问|状态|补注|注意)[：:]\s*(.*)$/);
       if (m) h += '<div class="nl"><span class="nl-k">' + esc(m[1]) + '</span><span class="nl-v">' + esc(m[2]) + '</span></div>';
       else h += '<div class="nl">' + esc(ln) + '</div>';
     }
