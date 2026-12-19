@@ -794,6 +794,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .site-note .nl{margin:1.5px 0;line-height:1.6}
 .site-note .nl-k{font-weight:600;color:var(--label2);margin-right:5px}
 .site-note-toggle{border:none;background:transparent;color:var(--blue);font-size:12.5px;font-weight:600;padding:2px 0;margin:0 0 2px}
+
+/* ===== 书源优先级 ===== */
+.site-prio{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 2px}
+.prio-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em}
+.prio-badge.p0{background:rgba(52,199,89,.16);color:#248a3d}
+.prio-badge.p1{background:rgba(0,122,255,.14);color:var(--blue)}
+.prio-badge.p2{background:var(--fill);color:var(--label2)}
+.prio-badge.p3{background:var(--fill);color:var(--label3)}
+@media (prefers-color-scheme:dark){.prio-badge.p0{background:rgba(48,209,88,.18);color:#5ee07f}}
+.prio-meta{font-size:11px;color:var(--label2)}
+.site-prio-note{font-size:12.5px;color:var(--label2);margin:2px 0 4px;line-height:1.5}
 `;
 
 export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源 / 助手，iOS 风格 PWA） */
@@ -2043,7 +2054,13 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
   function renderSites() {
     var kw = ($('#siteSearch').value || '').trim().toLowerCase();
     var arr = sites.list.filter(function (s) {
-      return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
+      return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.priorityNote || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
+    });
+    // 按优先级排序（priority 1 最高，未评估的排最后）
+    arr = arr.slice().sort(function (a, b) {
+      var pa = typeof a.priority === 'number' ? a.priority : 1e9, pb = typeof b.priority === 'number' ? b.priority : 1e9;
+      if (pa !== pb) return pa - pb;
+      return (b.priorityScore || 0) - (a.priorityScore || 0);
     });
     $('#siteCount').textContent = (kw ? '找到 ' + arr.length + ' 个书源' : '共 ' + sites.list.length + ' 个书源');
     $('#siteEmpty').hidden = arr.length > 0 || sites.list.length === 0;
@@ -2054,12 +2071,19 @@ export const APP_JS = String.raw`/* 书架 App · 单页前端（书架 / 书源
       var s = arr[i];
       var tags = (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
       var sub = hostOf(s.url) + (s.type ? ' · ' + s.type : '');
+      var hasPr = typeof s.priority === 'number';
+      var tier = hasPr ? (s.priority <= 3 ? '首选' : s.priority <= 5 ? '优先' : s.priority <= 9 ? '备用' : '少用') : '未评估';
+      var pcls = hasPr ? (s.priority <= 3 ? 'p0' : s.priority <= 5 ? 'p1' : s.priority <= 9 ? 'p2' : 'p3') : 'p3';
+      var prioHtml = '<div class="site-prio"><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
+        (typeof s.contentScore === 'number' ? '<span class="prio-meta">内容 ' + esc(s.contentScore) + ' · 可抓 ' + esc(s.crawlEase) + '</span>' : '') + '</div>' +
+        (s.priorityNote ? '<div class="site-prio-note">' + esc(s.priorityNote) + '</div>' : '');
       h += '<div class="site-row" data-id="' + esc(s.id) + '" data-url="' + esc(s.url) + '">' +
         '<button class="del-badge" data-id="' + esc(s.id) + '" data-name="' + esc(s.name) + '" aria-label="删除">−</button>' +
         '<div class="site-icon">' + esc((s.name || '?').trim().charAt(0)) + '</div>' +
         '<div class="site-main">' +
         '<div class="site-name">' + esc(s.name) + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg></div>' +
         '<div class="site-sub">' + esc(sub) + '</div>' +
+        prioHtml +
         (s.note ? noteHtml(s.note) + '<button class="site-note-toggle" type="button">展开全部 ›</button>' : '') +
         (tags ? '<div class="site-tags">' + tags + '</div>' : '') +
         '</div>' +

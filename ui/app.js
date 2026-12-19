@@ -1245,7 +1245,13 @@
   function renderSites() {
     var kw = ($('#siteSearch').value || '').trim().toLowerCase();
     var arr = sites.list.filter(function (s) {
-      return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
+      return !kw || (s.name + ' ' + (s.type || '') + ' ' + (s.note || '') + ' ' + (s.priorityNote || '') + ' ' + (s.tags || []).join(' ') + ' ' + s.url).toLowerCase().indexOf(kw) >= 0;
+    });
+    // 按优先级排序（priority 1 最高，未评估的排最后）
+    arr = arr.slice().sort(function (a, b) {
+      var pa = typeof a.priority === 'number' ? a.priority : 1e9, pb = typeof b.priority === 'number' ? b.priority : 1e9;
+      if (pa !== pb) return pa - pb;
+      return (b.priorityScore || 0) - (a.priorityScore || 0);
     });
     $('#siteCount').textContent = (kw ? '找到 ' + arr.length + ' 个书源' : '共 ' + sites.list.length + ' 个书源');
     $('#siteEmpty').hidden = arr.length > 0 || sites.list.length === 0;
@@ -1256,12 +1262,19 @@
       var s = arr[i];
       var tags = (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
       var sub = hostOf(s.url) + (s.type ? ' · ' + s.type : '');
+      var hasPr = typeof s.priority === 'number';
+      var tier = hasPr ? (s.priority <= 3 ? '首选' : s.priority <= 5 ? '优先' : s.priority <= 9 ? '备用' : '少用') : '未评估';
+      var pcls = hasPr ? (s.priority <= 3 ? 'p0' : s.priority <= 5 ? 'p1' : s.priority <= 9 ? 'p2' : 'p3') : 'p3';
+      var prioHtml = '<div class="site-prio"><span class="prio-badge ' + pcls + '">' + (hasPr ? '#' + s.priority + ' ' + tier + ' · ' + (s.priorityScore || 0) + ' 分' : '未评估') + '</span>' +
+        (typeof s.contentScore === 'number' ? '<span class="prio-meta">内容 ' + esc(s.contentScore) + ' · 可抓 ' + esc(s.crawlEase) + '</span>' : '') + '</div>' +
+        (s.priorityNote ? '<div class="site-prio-note">' + esc(s.priorityNote) + '</div>' : '');
       h += '<div class="site-row" data-id="' + esc(s.id) + '" data-url="' + esc(s.url) + '">' +
         '<button class="del-badge" data-id="' + esc(s.id) + '" data-name="' + esc(s.name) + '" aria-label="删除">−</button>' +
         '<div class="site-icon">' + esc((s.name || '?').trim().charAt(0)) + '</div>' +
         '<div class="site-main">' +
         '<div class="site-name">' + esc(s.name) + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg></div>' +
         '<div class="site-sub">' + esc(sub) + '</div>' +
+        prioHtml +
         (s.note ? noteHtml(s.note) + '<button class="site-note-toggle" type="button">展开全部 ›</button>' : '') +
         (tags ? '<div class="site-tags">' + tags + '</div>' : '') +
         '</div>' +

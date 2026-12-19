@@ -10,6 +10,12 @@ export type Site = {
   note?: string;
   tags?: string[];
   addedAt?: string;
+  contentScore?: number;   // 内容质量 1–5（越高越好）
+  crawlEase?: number;      // 可抓性/反爬友好度 0–5（越高越容易；0=失效）
+  priorityScore?: number;  // = contentScore*20 + crawlEase
+  priority?: number;       // 综合排名，1 最高
+  priorityNote?: string;   // 一句话理由
+  priorityUpdatedAt?: string;
 };
 
 const SITES_FILE = process.env.SITES_FILE || join(process.cwd(), "data", "sites.json");
@@ -150,7 +156,46 @@ function normalizeUrl(u: string): string {
   return candidate;
 }
 
-export function addSite(input: { name?: string; url: string; type?: string; note?: string; tags?: unknown }): Site {
+/** 按优先级排序：priority 小的在前，未评估的排最后 */
+export function sortSitesByPriority<T extends Site>(sites: T[]): T[] {
+  return [...sites].sort((a, b) => {
+    const pa = typeof a.priority === "number" ? a.priority : 1e9;
+    const pb = typeof b.priority === "number" ? b.priority : 1e9;
+    if (pa !== pb) return pa - pb;
+    return (b.priorityScore || 0) - (a.priorityScore || 0);
+  });
+}
+
+/** 按 priorityScore 重排所有书源的 priority（1 最高）；内容质量优先、可抓性次之 */
+export function rerankSites(sites: Site[]): Site[] {
+  const scored = sites.filter((s) => typeof s.priorityScore === "number" && Number.isFinite(s.priorityScore));
+  const sorted = [...scored].sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0) || (b.crawlEase || 0) - (a.crawlEase || 0) || String(a.name).localeCompare(String(b.name)));
+  sorted.forEach((s, i) => { s.priority = i + 1; });
+  for (const s of sites) if (!scored.includes(s)) delete s.priority;
+  return sites;
+}
+
+/** 评估一个书源：内容质量 contentScore(1–5) 权重 20，可抓性 crawlEase(0–5) 权重 1 → priorityScore，自动重排全部 priority */
+export function rateSite(key: string, input: { contentScore: number; crawlEase: number; priorityNote?: string }): Site | null {
+  const sites = loadSites();
+  const k = String(key || "").trim();
+  const site = sites.find((s) => s.id === k || s.name === k || s.url === k || s.url === normalizeUrl(k));
+  if (!site) return null;
+  const content = Number(input.contentScore), ease = Number(input.crawlEase);
+  if (!Number.isFinite(content) || content < 1 || content > 5) throw new Error("contentScore 需在 1–5 之间");
+  if (!Number.isFinite(ease) || ease < 0 || ease > 5) throw new Error("crawlEase 需在 0–5 之间（0=失效）");
+  site.contentScore = Math.round(content * 10) / 10;
+  site.crawlEase = Math.round(ease * 10) / 10;
+  site.priorityScore = site.contentScore * 20 + site.crawlEase;
+  if (input.priorityNote !== undefined) site.priorityNote = String(input.priorityNote).slice(0, 120);
+  site.priorityUpdatedAt = new Date().toISOString();
+  rerankSites(sites);
+  const ordered = sortSitesByPriority(sites);
+  saveSites(ordered);
+  return site;
+}
+
+export function addSite(input: { name?: string; url: string; type?: string; note?: string; tags?: unknown; contentScore?: number; crawlEase?: number; priorityNote?: string }): Site {
   const sites = loadSites();
   const url = normalizeUrl(String(input.url || ""));
   if (!url) throw new Error("网址需要以 http:// 或 https:// 开头");
@@ -178,8 +223,15 @@ export function addSite(input: { name?: string; url: string; type?: string; note
     tags: cleanTags(input.tags),
     addedAt: new Date().toISOString(),
   };
+  if (typeof input.contentScore === "number" && typeof input.crawlEase === "number" && input.contentScore >= 1 && input.contentScore <= 5 && input.crawlEase >= 0 && input.crawlEase <= 5) {
+    site.contentScore = input.contentScore; site.crawlEase = input.crawlEase;
+    site.priorityScore = input.contentScore * 20 + input.crawlEase;
+    if (input.priorityNote) site.priorityNote = String(input.priorityNote).slice(0, 120);
+    site.priorityUpdatedAt = new Date().toISOString();
+  }
   sites.unshift(site);
-  saveSites(sites);
+  rerankSites(sites);
+  saveSites(sortSitesByPriority(sites));
   return site;
 }
 
@@ -194,10 +246,11 @@ export function removeSite(id: string): boolean {
 export function searchSites(query?: string): Site[] {
   const sites = loadSites();
   const q = (query || "").trim().toLowerCase();
-  if (!q) return sites;
+  const base = sortSitesByPriority(sites);
+  if (!q) return base;
   const terms = q.split(/\s+/).filter(Boolean);
-  return sites.filter((s) => {
-    const hay = `${s.name} ${s.url} ${s.type || ""} ${s.note || ""} ${(s.tags || []).join(" ")}`.toLowerCase();
+  return base.filter((s) => {
+    const hay = `${s.name} ${s.url} ${s.type || ""} ${s.note || ""} ${s.priorityNote || ""} ${(s.tags || []).join(" ")}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   });
 }
